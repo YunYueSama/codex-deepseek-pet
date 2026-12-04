@@ -173,7 +173,7 @@ test('airborne displacement follows the actual jump stage and returns to the flo
 });
 test('sleep never reopens eyes after the close-eyes phase and recovery is monotonic',()=>{
  const c=clips.sleep,start=c.stages.find(s=>s.name==='close-eyes').start;
- for(let t=start;t<6000;t+=10){const p=sample('sleep',t);assert.ok([21,23,25,27,29,31,41,42].includes(p.frame));}
+ for(let t=start;t<6000;t+=10){const p=sample('sleep',t);assert.ok([15,17,19,21,23,25,27,29,31].includes(p.frame));}
  const wave=clips.wave;
  assert.ok(wave.frames.every(f=>f%2===1),'do not alternate incompatible drawing batches');
  for(const action of ['sleep','eat','wave','jump']){
@@ -182,7 +182,7 @@ test('sleep never reopens eyes after the close-eyes phase and recovery is monoto
 });
 
 test('selected inbetweens and registered keys fit their atlases and revised timelines',async()=>{
- const expected={right:{count:0,duration:960},jump:{count:6,duration:1195},sleep:{count:4,duration:2410}};
+ const expected={right:{count:0,duration:960},jump:{count:6,duration:1195},sleep:{count:0,duration:2410}};
  for(const [name,rule]of Object.entries(expected)){
   const c=clips[name],added=c.frames.filter(f=>f>=32);assert.equal(new Set(added).size,rule.count);
   assert.equal(c.times.reduce((a,b)=>a+b,0),rule.duration);

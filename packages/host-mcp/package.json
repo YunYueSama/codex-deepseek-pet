@@ -1,6 +1,6 @@
 {
   "name": "@whale/host-mcp",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "private": true,
   "bin": {
     "whale-pet-mcp": "stdio.cjs"

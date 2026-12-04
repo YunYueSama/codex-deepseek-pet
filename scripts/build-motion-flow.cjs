@@ -3,7 +3,7 @@ const fs=require('fs'),path=require('path'),{execFileSync}=require('child_proces
 const root=path.join(__dirname,'..'),{clips,tracks,recoveryClip}=require('../packages/core/motion.js');
 fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
 const names=['think','dictionary','waiting','understood','recheck','right','wave','eat','hum','jump','land','sleep','wake','dance','sneak','meal-break','token-game','tail-sway','shift','settle','stretch','hungry','proud','protest','sad','surprise'];
-const inputs=names.map(k=>clips[k]).filter(c=>!tracks[c.atlas]);
+const inputs=names.map(k=>clips[k]).filter(c=>!tracks[c.atlas]||c.atlas==='inbetween-sleep');
 for(const id of ['dictionary','think','waiting']){
  let at=0;
  for(const ms of clips[id].times){inputs.push(recoveryClip(id,at));at+=ms;}

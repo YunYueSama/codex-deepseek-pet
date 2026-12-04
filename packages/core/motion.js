@@ -57,12 +57,14 @@
   ['reach',seq(0,10),50],['eat',seq(10,16),50],['recover',seq(26,6),55]]);
  clips.dance=timeline('dense-dance',[
   ['prepare',[1,3,5],80],['sway',odds(3,10),85],['recover',[27,29,31],[90,100,140]]]);
- clips.sleep=timeline('dense-sleep',[
-  ['yawn',[1,3,5,7],[130,170,170,130]],['sit',[9,11,13],[120,130,140]],['lie-down',[17,19],[150,180]],['close-eyes',[21,23],[150,180]],['settle',[25,27,29,31],[180,180,180,220]]],true);
+ clips.sleep=timeline('inbetween-sleep',[
+  ['yawn',[1,3,5,7],[130,155,195,135]],['sit',[9,11,13],[125,135,165]],
+  ['close-eyes',[15],145],['lie-down',[17,19,21,23,25,27,29],[130,115,110,110,110,115,140]],['settle',[31],395]],true);
  clips.curl=clips.sleep;
  // 起身使用明确方向，不倒放打哈欠，也不在已经闭眼后插回睁眼姿势。
- clips.wake=timeline('dense-sleep',[
-  ['open-eyes',[31,29,27,25,23,21,19],[100,80,80,80,90,100,150]],['rise',[17,13,11,9,7,1],[130,130,100,100,110,150]]]);
+ clips.wake=timeline('inbetween-sleep',[
+  ['push-up',[31,29,27,25,23,21,19,17],[80,85,90,90,90,95,95,100]],
+  ['rise',[15,13,11,9,7,1],[100,105,110,130,135,150]]]);
  clips.jump=timeline('dense-jump',[
   ['prepare',[0,1,3],[65,85,90]],['airborne',[5,7,9,11,13,15,17,19],[45,45,50,65,65,50,45,45]],['land',[21,23],[65,70]],['recover',[25,27,29,31],[60,65,70,100]]]);
  clips.drag=clip('dense-jump',[13],100,false,true);clips.fall=clip('dense-jump',[19],100,false,true);
@@ -72,9 +74,6 @@
  clips.settle=clip('dense-idle',[1,3,5,3,1],[100,110,130,110,130]);
  clips.breathe=clip('idle-front',[0],1100);
  clips.stretch=clip('dense-idle',[1,3,5,7,5,3,1],[90,100,120,160,120,100,120]);
- // 每半步为伸腿 -> 缩步 -> 经过 -> 下一次接触，删除成组近似画面造成的停顿。
- const gait=[0,16,5,6,22,10,26,13,14,30];
- clips.right=clip('dense-walk',gait,[110,90,90,90,100,110,90,90,90,100],true);clips.left=clips.right;
  // 小剧情只取同批补绘画面，并按道具/表情阶段重排，剔除跨侧尾巴姿势。
  clips.hum=timeline('story-hum',[
   ['prepare',seq(0,7),70],['hum',seq(7,13),85],
@@ -91,24 +90,18 @@
  clips.understood=clip('work-feedback',[12,8,9,10,11,12],[90,130,180,380,180,100]);
  clips.recheck=clip('work-feedback',[8,9,8],[180,280,260],false,true);
  // 按前后姿势补绘并筛选的中间帧；均分原停留时间，保留阶段与物理事件边界。
- const additions={walk:[[16,5,33],[30,0,41]],jump:[[3,5,34],[5,7,35],[7,9,36],[25,27,45],[27,29,46],[29,31,47]],sleep:[[7,9,35],[11,13,37],[13,17,38],[17,19,39]]};
- function addInbetweens(c,group){
+ const jumpBreakdowns=[[3,5,34],[5,7,35],[7,9,36],[25,27,45],[27,29,46],[29,31,47]];
+ function addJumpInbetweens(c){
   const frames=[],times=[];
   for(let i=0;i<c.frames.length;i++){
    const a=c.frames[i],b=c.frames[(i+1)%c.frames.length];
-   const pair=additions[group].find(p=>p[0]===a&&p[1]===b);
-   // 起身可反向使用相同的身体过渡，但不在片段最后强行接回首帧。
-   const reverse=!pair&&additions[group].find(p=>p[1]===a&&p[0]===b);
-   const middle=(i<c.frames.length-1||c.loop)&&(pair||reverse);
+   const middle=i<c.frames.length-1&&jumpBreakdowns.find(p=>p[0]===a&&p[1]===b);
    frames.push(a);times.push(middle?c.times[i]/2:c.times[i]);
    if(middle){frames.push(middle[2]);times.push(c.times[i]/2);}
   }
-  c.atlas='inbetween-'+group;c.frames=frames;c.times=times;
+  c.atlas='inbetween-jump';c.frames=frames;c.times=times;
  }
- const expanded=new Set();
- for(const [group,names]of Object.entries({jump:['jump','land','drag','fall'],sleep:['sleep','curl','wake']}))for(const name of names){
-  if(expanded.has(clips[name]))continue;expanded.add(clips[name]);addInbetweens(clips[name],group);
- }
+ for(const name of ['jump','land','drag','fall'])addJumpInbetweens(clips[name]);
  // 新整身步态保持单帧短停留；不混入旧批次的脸型和衣服。
  clips.right=clip('inbetween-walk',seq(0,32),30,true);clips.left=clips.right;
  // 过短的中间姿势会像闪帧。延长跳跃短帧，同时重算阶段边界，让腾空曲线与落地同步。
@@ -201,15 +194,17 @@
  for(const [atlas,count] of Object.entries({'dense-wave':5,'dense-eat':8,'dense-sneak':4,'dense-dance':5,'dense-idle':4,'story-hum':7,'story-tail':4,'story-meal':14,'story-token':7})){
   tracks[atlas]=track(seq(0,32),count);
  }
- tracks['inbetween-walk']=track(clips.right.frames,8,true);
+ tracks['inbetween-walk']=track(clips.right.frames,16,true);
  const turnSlots=seq(0,33).map(i=>i%4===0?i/4:9+Math.floor(i/4)*3+i%4-1);
- tracks['motion-turn']=track(turnSlots,9);
- tracks['motion-turn-left']=tracks['motion-turn'];
+ tracks['motion-turn']=track(turnSlots,14);
+ tracks['motion-turn-left']=track(turnSlots,9);
  tracks['inbetween-jump']=track(clips.jump.frames,8);
- tracks['inbetween-sleep']=track(clips.sleep.frames,12);
+ tracks['inbetween-sleep']=track(clips.sleep.frames,clips.sleep.frames.length);
  function flowPose(p){
   const track=tracks[p.atlas];
   if(!track||p.nextFrame===undefined)return p;
+  // This sheet contains only authored poses. A direct wake cut skips the yawn.
+  if(!track.loop&&track.anchors.length===track.slots.length)return p;
   const {slots,anchors,loop}=track;
   const from=slots.indexOf(p.frame),to=slots.indexOf(p.nextFrame);
   if(from<0||to<0)return p;

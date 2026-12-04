@@ -35,7 +35,7 @@ for group in manifest:
         if key in entries:
             continue
         first, second = frame(group['atlas'], a), frame(group['atlas'], b)
-        entries[key] = alignment(first, second, group['atlas'] in ('dense-eat','story-meal'))
+        entries[key] = alignment(first, second, group['atlas'] in ('dense-eat','story-meal','motion-turn','motion-turn-left'))
 
 data = {'entries': entries, 'sourceHashes': {
     name: hashlib.sha256((ROOT/'assets/whale'/f'{name}.png').read_bytes()).hexdigest()

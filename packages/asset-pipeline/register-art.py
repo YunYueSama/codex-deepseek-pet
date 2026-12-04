@@ -3,21 +3,21 @@ from pathlib import Path
 import cv2
 import numpy as np
 import json, subprocess
-from rigid_motion import inbetween, alignment
+from rigid_motion import inbetween, alignment, warp_rgba
 
 root = Path(__file__).resolve().parents[2]
 source = root / 'design/sources/work-v4'
 target = root / 'assets/whale'
 art = {}
 tracks = json.loads(subprocess.check_output(['node','-p',"JSON.stringify(require('./packages/core/motion.js').tracks)"],cwd=root))
-for name, rows in [('think',2),('walk',2),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4),('rest',3),('meal',3),('turn-right',2)]:
+for name, rows in [('think',2),('walk',2),('stride',2),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4),('rest',3),('recline',2),('meal',3),('turn-right',2),('pivot',2)]:
     image = cv2.imread(str(source / (name + '.png')), cv2.IMREAD_UNCHANGED)
     height, width = image.shape[:2]
     parts = []
     for row in range(rows):
         for column in range(4):
             # A lying pose extends a few pixels into its neighbour's empty margin.
-            pad = 14 if name=='rest' else 0
+            pad = 14 if name in ('rest','recline') else 0
             tile = image[max(0,round(row*height/rows)-pad):round((row+1)*height/rows)+pad,
                          max(0,round(column*width/4)-pad):round((column+1)*width/4)+pad].copy()
             alpha = tile[:, :, 3]
@@ -32,6 +32,11 @@ for name, rows in [('think',2),('walk',2),('work',3),('stance',4),('physical',4)
             x, y, w, h = cv2.boundingRect(alpha)
             parts.append(tile[y:y+h,x:x+w].copy())
     scale = min(409 / max(p.shape[0] for p in parts), 474 / max(p.shape[1] for p in parts))
+    if name == 'recline':
+        # Both sheets share a seated pose. A sitting-only sheet has no standing
+        # figure to set its scale; enlarging it to standing height makes the head pop.
+        _, _, _, seated_h = cv2.boundingRect(art['rest'][8][:,:,3])
+        scale = min(seated_h / parts[0].shape[0], 474 / max(p.shape[1] for p in parts))
     frames = []
     for part in parts:
         # Premultiplied resampling avoids pulling hidden background RGB into the line art.
@@ -65,7 +70,7 @@ def pose_alignment(group,a,b):
     def lum(frame):
         opacity=frame[:,:,3:4].astype('float32')/255
         return cv2.cvtColor((frame[:,:,:3]*opacity+240*(1-opacity)).astype('uint8'),cv2.COLOR_BGR2GRAY)
-    return alignment(lum(art[group][a]),lum(art[group][b]),group in ('feed','meal'))
+    return alignment(lum(art[group][a]),lum(art[group][b]),group in ('feed','meal','turn','turn-left'))
 
 def sequence(atlas,group,keys):
     track = tracks[atlas]
@@ -81,16 +86,63 @@ def sequence(atlas,group,keys):
         result[slot]=tile
     return result
 
+def face_x(frame):
+    # Hair and the single tail change the bounding-box centre through a swivel.
+    # Measure the cheek in the upper body to register the cels to the same camera.
+    _, top, _, height = cv2.boundingRect(frame[:,:,3])
+    band = frame[top + height//4:top + 3*height//5].astype('int16')
+    b,g,r,a = cv2.split(band)
+    _, xs = np.where((a>160) & (r>150) & (r-g>7) & (r-b>15))
+    return np.median(xs)
+
+def place_face(frame, target_x):
+    dx = round(target_x - face_x(frame))
+    return cv2.warpAffine(frame, np.float32([[1,0,dx],[0,1,0]]),
+                          (512,512), flags=cv2.INTER_NEAREST)
+
+def register_turn(poses, profile_at):
+    start, end = face_x(poses[0]), face_x(poses[-1])
+    for i in range(1,len(poses)-1):
+        t = min(1,i/profile_at)
+        poses[i] = place_face(poses[i], start + (end-start)*t*t*(3-2*t))
+
+def register_gait(poses):
+    # The two walking sheets use the same three-quarter view. Match the ink
+    # around the fringe and eyes, keeping the floor fixed during camera correction.
+    def head(frame):
+        band = frame[105:270,165:404]
+        alpha = band[:,:,3:4].astype('float32') / 255
+        rgb = band[:,:,:3]*alpha + 238*(1-alpha)
+        return cv2.cvtColor(rgb.astype('uint8'),cv2.COLOR_BGR2GRAY)
+
+    reference = head(poses[0])
+    registered = [poses[0]]
+    for frame in poses[1:]:
+        _, fit = cv2.findTransformECC(reference,head(frame),np.eye(2,3,dtype='float32'),
+                                      cv2.MOTION_TRANSLATION,(cv2.TERM_CRITERIA_COUNT|cv2.TERM_CRITERIA_EPS,50,.001))
+        dx, dy = fit[:,2]
+        floor, face_y, face_x = 472, 188, 285
+        scale = np.clip((floor-face_y)/(floor-face_y-dy),.98,1.02)
+        matrix = np.array([[scale,0,face_x-scale*(face_x+dx)],[0,scale,floor*(1-scale)]])
+        registered.append(warp_rgba(frame,matrix))
+    return registered
+
 neutral=art['stance'][8]
 save('work-think',[neutral]+art['think'][1:]);save('work-feedback',art['work']+[neutral])
-save('inbetween-walk',sequence('inbetween-walk','walk',list(range(8))))
+# One contact, weight transfer and passing pose sequence per leg. The extra
+# sheet supplies the forward swing previously missing immediately before contact.
+art['gait'] = art['walk'][:4] + art['stride'][:4] + art['walk'][4:] + art['stride'][4:]
+art['gait'] = register_gait(art['gait'])
+save('inbetween-walk',sequence('inbetween-walk','gait',list(range(16))))
 save('idle-front',[art['stance'][8],art['stance'][10]],2)
-art['turn']=[neutral]+art['turn-right'][1:8]+[art['walk'][0]]
+art['turn']=[neutral]+art['pivot'][:7]+art['turn-right'][3:8]+[art['walk'][0]]
 art['turn-left']=[neutral]+art['stance'][1:8]+[cv2.flip(art['walk'][0],1)]
-save('motion-turn',sequence('motion-turn','turn',list(range(9))))
+register_turn(art['turn'],10)
+register_turn(art['turn-left'],6)
+save('motion-turn',sequence('motion-turn','turn',list(range(len(art['turn'])))))
 save('motion-turn-left',sequence('motion-turn-left','turn-left',list(range(9))))
 art['meal']=[neutral]+art['meal']+[neutral]
-art['rest'][0]=neutral
+art['rest']=[neutral]+art['rest'][1:8]+art['recline']
 art['hum']=[neutral]+[art['perform'][i] for i in (8,9,8,10,11)]+[neutral]
 art['puzzle']=[neutral]+[art['food'][i] for i in (12,13,14,15,12)]+[neutral]
 save('dense-idle',sequence('dense-idle','stance',[12,13,14,15]))
@@ -101,7 +153,7 @@ for atlas,group,keys in [
     ('story-meal','meal',list(range(14))),('story-token','puzzle',list(range(7)))]:
     save(atlas,sequence(atlas,group,keys),cell=384 if atlas.startswith('story-') else 512)
 # Preserve the nonsequential authored timeline indices for takeoff, landing and waking.
-for action,group,keys in [('jump','physical',list(range(8))),('sleep','rest',list(range(12)))]:
+for action,group,keys in [('jump','physical',list(range(8))),('sleep','rest',list(range(len(art['rest']))))]:
     atlas='inbetween-'+action
     save(atlas,sequence(atlas,group,keys))
 e=art['emotion'];w=art['work'];g=art['perform'];p=art['physical'];f=art['food'];n=art['stance']

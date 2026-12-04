@@ -44,6 +44,11 @@ def inbetween(first, second, transform, t):
     centre = np.array([size/2-.5,size/2-.5])
     offset = centre+t*d-rot@(centre+int(later)*d)
     matrix = np.column_stack([rot,offset])
+    return warp_rgba(frame, matrix)
+
+
+def warp_rgba(frame, matrix):
+    size = frame.shape[0]
     rgba = frame.astype(np.float32)
     rgba[:,:,:3] *= rgba[:,:,3:4]/255
     rgba = cv2.warpAffine(rgba,matrix,(size,size),flags=cv2.INTER_LINEAR)
