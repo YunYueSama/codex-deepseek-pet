@@ -1,11 +1,14 @@
 """分析整幅原画之间的运动对应关系；输出向量场数据，不修改或生成角色原画。"""
 import json
 import hashlib
+import sys
 from pathlib import Path
 import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'packages/asset-pipeline'))
+from motion_field import motion_field
 manifest = json.loads((ROOT / 'artifacts/flow-input.json').read_text(encoding='utf-8'))
 size, grid, columns = 256, 64, 8
 cache, fields, entries = {}, [], {}
@@ -34,8 +37,7 @@ for group in manifest:
         first, second = frame(group['atlas'], a), frame(group['atlas'], b)
         vectors = []
         for before, after in [(first, second), (second, first)]:
-            flow = cv2.calcOpticalFlowFarneback(before, after, None, .5, 4, 25, 7, 7, 1.5, 0)
-            vectors.append(cv2.resize(flow, (grid, grid), interpolation=cv2.INTER_AREA))
+            vectors.append(motion_field(before, after, grid))
         encoded = np.clip(np.rint(np.concatenate(vectors, axis=2) * 4 + 128), 1, 255).astype(np.uint8)
         entries[key] = len(fields)
         fields.append(encoded)

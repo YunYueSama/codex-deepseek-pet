@@ -3,8 +3,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {PNG}=require('pngjs');const sharp=require('sharp');const root=path.join(__dirname,'..');
 test('turn frames have intact transparent margins without fragments from adjacent rows',()=>{
  const png=PNG.sync.read(fs.readFileSync(path.join(root,'assets/whale/motion-turn.png')));
- assert.equal(png.width,2048);assert.equal(png.height,1024);
- for(let frame=0;frame<8;frame++)for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+ const slots=require('../packages/core/motion.js').tracks['motion-turn'].slots;
+ assert.equal(png.width,2048);assert.equal(png.height,Math.ceil(slots.length/4)*512);
+ for(const frame of slots)for(let y=0;y<512;y++)for(let x=0;x<512;x++){
   if(x<12||x>499||y<12||y>499)assert.equal(png.data[((Math.floor(frame/4)*512+y)*png.width+frame%4*512+x)*4+3],0);
  }
 });

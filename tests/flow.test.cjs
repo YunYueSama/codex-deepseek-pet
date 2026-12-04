@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
-const root=path.join(__dirname,'..'),{clips,sample}=require('../packages/core/motion.js');
+const root=path.join(__dirname,'..'),{clips,sample,flowPose,tracks}=require('../packages/core/motion.js');
 const context={};vm.runInNewContext(fs.readFileSync(path.join(root,'assets/whale/motion-flow.js'),'utf8'),context);const data=context.PetFlowData;
 test('motion fields match the current original drawings and every supported frame boundary',()=>{
  for(const [atlas,hash]of Object.entries(data.sourceHashes))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'assets/whale',atlas+'.png'))).digest('hex'),hash,`${atlas}: regenerate motion fields after redrawing`);
@@ -9,9 +9,25 @@ test('motion fields match the current original drawings and every supported fram
   for(let i=0;i<c.frames.length;i++){
    const p=sample(name,elapsed+c.times[i]*.25),next=c.frames[i+1]??(c.loop?c.frames[0]:c.frames[i]);
    if(next===c.frames[i]){assert.equal(p.nextFrame,undefined);assert.equal(p.frameMix,undefined);}
-   else{assert.equal(p.nextFrame,next);assert.ok(Math.abs(p.frameMix-.25)<1e-8);assert.ok(Number.isInteger(data.entries[`${c.atlas}:${c.frames[i]}:${next}`]));}
+   else{assert.equal(p.nextFrame,next);assert.ok(Math.abs(p.frameMix-.25)<1e-8);const gpu=flowPose(p);assert.ok(Number.isInteger(data.entries[`${c.atlas}:${gpu.frame}:${gpu.nextFrame}`]));}
    elapsed+=c.times[i];
   }
   assert.equal(sample(name,800,true).frameMix,undefined);
+ }
+});
+test('feeding and turning interpolate original poses through fallback frame boundaries',()=>{
+ for(const [action,atlas,duration] of [['eat','dense-eat',1689],['right','motion-turn',600]]){
+  const {anchors,slots}=tracks[atlas],keys=anchors.map(i=>slots[i]);
+  let previous=0;
+  for(let ms=0;ms<duration;ms+=5){
+   const p=flowPose(sample(action,ms));
+   assert.equal(p.atlas,atlas);
+   if(p.nextFrame===undefined)continue;
+   const start=keys.indexOf(p.frame);
+   assert.ok(start>=0&&p.nextFrame===keys[start+1]);
+   const phase=start+p.frameMix;
+   assert.ok(phase>=previous&&phase-previous<.12,'continuous progress between original drawings');
+   previous=phase;
+  }
  }
 });

@@ -47,6 +47,21 @@ test('walking turns the whole body before stepping and stops toward the front',(
   assert.equal(sample('stop-'+action,450).atlas,'idle-front');
  }
 });
+test('standing feed keeps the head-to-foot height and shoes stable through the bite',async()=>{
+ const {data,info}=await sharp(path.join(__dirname,'../assets/whale/dense-eat.png')).extractChannel('alpha').raw().toBuffer({resolveWithObject:true});
+ const cell=info.width/4,heights=[],floors=[];
+ for(const f of clips.eat.frames){
+  let top=cell,bottom=-1;
+  for(let y=0;y<cell;y++){
+   const start=(Math.floor(f/4)*cell+y)*info.width+f%4*cell;
+   if(data.subarray(start,start+cell).some(alpha=>alpha>100)){top=Math.min(top,y);bottom=y;}
+  }
+  assert.ok(bottom-top>cell*.7);
+  heights.push(bottom-top);floors.push(bottom);
+ }
+ assert.ok(Math.max(...heights)-Math.min(...heights)<=8,'a standing bite must retain the same proportions');
+ assert.ok(Math.max(...floors)-Math.min(...floors)<=3,'feet cannot leave the ground during a standing bite');
+});
 test('one-shot has recovery to idle and sleeping has a held final pose',()=>{
  assert.equal(sample('eat',5000).atlas,'idle-front');assert.ok(sample('eat',5000).frame<16);
  assert.equal(sample('sleep',100000).frame,31);assert.equal(sample('jump',2000).atlas,'idle-front');

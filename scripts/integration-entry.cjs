@@ -40,7 +40,9 @@ app.whenReady().then(async()=>{
  await wait(()=>panel.webContents.executeJavaScript('!busy && document.querySelector("#messages").textContent.includes("这次回复已取消")'));
  assert.equal(await panel.webContents.executeJavaScript('document.querySelectorAll("#messages .assistant")[1].textContent'),'我在这里，');
  assert.equal(await panel.webContents.executeJavaScript('(async()=> (await api.settings()).value.history.length)()'),4);
- await panel.webContents.executeJavaScript('document.querySelector("#feed").click()');await wait(()=>pet.webContents.executeJavaScript("state.action==='eat'"));
+ await panel.webContents.executeJavaScript('document.querySelector("#feed").click()');
+ try{await wait(()=>pet.webContents.executeJavaScript("state.action==='eat'"));}
+ catch(error){throw new Error('Feed did not play: '+await pet.webContents.executeJavaScript('JSON.stringify(state)'),{cause:error});}
  await panel.webContents.executeJavaScript('document.querySelector("#focus").click()');await sleep(200);
  assert.equal(await pet.webContents.executeJavaScript('state.mode'),'focus');
  await pet.webContents.executeJavaScript('window.petApi.drag("start",{x:500,y:500});window.petApi.drag("move",{x:520,y:530});');await sleep(200);

@@ -7,7 +7,7 @@ const definitions=[
  {name:'pet_say',description:'Display a short message on the local pet.',inputSchema:{type:'object',properties:{text:{type:'string',maxLength:110}},required:['text'],additionalProperties:false}}
 ];
 async function dispatch(m){
- if(m.method==='initialize')return {protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'whale-pet',version:'2.0.0'}};
+ if(m.method==='initialize')return {protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:'whale-pet',version:'2.0.1'}};
  if(m.method==='ping')return {};
  if(m.method==='tools/list')return {tools:definitions};
  if(m.method!=='tools/call')throw {code:-32601,message:'Unknown method'};

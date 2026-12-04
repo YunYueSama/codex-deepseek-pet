@@ -1,6 +1,6 @@
 {
   "name": "codex-deepseek-pet",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "蓝色大肥鱼桌宠 · DeepSeek-Pet",
   "main": "apps/desktop/src/main/main.cjs",
   "author": "YunYueSama",
@@ -62,7 +62,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "DeepSeek-Pet-V2.0-Setup.${ext}",
+      "artifactName": "DeepSeek-Pet-V2.0.1-Setup.${ext}",
       "executableName": "DeepSeek-Pet"
     },
     "nsis": {
@@ -74,7 +74,7 @@
       "shortcutName": "蓝色大肥鱼桌宠"
     },
     "portable": {
-      "artifactName": "DeepSeek-Pet-V2.0.exe"
+      "artifactName": "DeepSeek-Pet-V2.0.1.exe"
     },
     "asarUnpack": [
       "packages/win32-host/foreground.ps1",

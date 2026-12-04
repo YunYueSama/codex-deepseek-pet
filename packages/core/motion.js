@@ -3,7 +3,7 @@
  'use strict';
  const seq=(start,count=8)=>Array.from({length:count},(_,i)=>start+i);
  const clip=(atlas,frames,ms,loop=false,hold=false)=>({atlas,frames,times:Array.isArray(ms)?ms:frames.map(()=>ms),loop,hold});
- const flowAtlases=new Set(['inbetween-walk','dense-wave','dense-eat','story-hum','inbetween-jump','inbetween-sleep','dense-dance','dense-sneak','dense-idle','story-meal','story-token','story-tail','actions','expressions','work-think','work-feedback']);
+ const flowAtlases=new Set(['motion-turn','inbetween-walk','dense-wave','dense-eat','story-hum','inbetween-jump','inbetween-sleep','dense-dance','dense-sneak','dense-idle','story-meal','story-token','story-tail','actions','expressions','work-think','work-feedback']);
  const clips={
   drag:clip('inbetween-jump',[13],100,false,true),fall:clip('inbetween-jump',[19],100,false,true),land:clip('motion-extra',[13,14,15],[100,180,720]),
   idle:clip('idle-front',[0],1000,true),
@@ -50,10 +50,10 @@
   ['raise',[1,3,5,7],[80,70,65,65]],['greet',[9,11,13,15,17,19],[70,65,65,65,65,70]],['lower',[21,23,25,27,29,31],[65,65,70,75,80,100]]]);
  clips.happy=clips.wave;
  clips.eat=timeline('dense-eat',[
-  ['reach',[1,3,5],[90,100,100]],['lift',[7,9,11,13,15],85],['taste',[17,19,21,23,25],[110,100,100,100,110]],['put-away',[27,29,31],[110,100,150]]]);
+  ['reach',seq(0,6),42],['lift',seq(6,8),48],['taste',seq(14,9),65],['put-away',seq(23,9),52]]);
  clips.satisfied=clip('dense-eat',[25,27,29,31],[140,110,100,160]);
  clips.sneak=timeline('dense-sneak',[
-  ['reach',[1,3,5,7,9],[100,100,90,100,100]],['eat',[11,15,17,19,21,23,25,27,29,13],[90,80,80,80,80,80,80,80,90,100]],['recover',[31],150]]);
+  ['reach',seq(0,10),50],['eat',seq(10,16),50],['recover',seq(26,6),55]]);
  clips.dance=timeline('dense-dance',[
   ['prepare',[1,3,5],80],['sway',odds(3,10),85],['recover',[27,29,31],[90,100,140]]]);
  clips.sleep=timeline('dense-sleep',[
@@ -109,7 +109,7 @@
   if(expanded.has(clips[name]))continue;expanded.add(clips[name]);addInbetweens(clips[name],group);
  }
  // 新整身步态保持单帧短停留；不混入旧批次的脸型和衣服。
- clips.right=clip('inbetween-walk',seq(0,16),60,true);clips.left=clips.right;
+ clips.right=clip('inbetween-walk',seq(0,32),30,true);clips.left=clips.right;
  // 过短的中间姿势会像闪帧。延长跳跃短帧，同时重算阶段边界，让腾空曲线与落地同步。
  for(const name of ['jump','land']){
   const c=clips[name],original=c.times.slice();let oldAt=0,newAt=0;
@@ -127,23 +127,25 @@
  }
  function recoveryClip(action,elapsed){
   const c=clips[action];if(!c)return null;
-  if(['dictionary','think','eat','sneak','satisfied'].includes(action)){
+  if(['dictionary','think'].includes(action)){
    const pose=sample(action,elapsed);if(pose.atlas!==c.atlas)return null;
-   const ending=action==='dictionary'?[3,0]:action==='think'?[6,7]:action==='sneak'?[31]:[27,29,31];
+   const ending=action==='dictionary'?[3,0]:[6,7];
    return clip(c.atlas,[pose.frame,...ending.filter(f=>f!==pose.frame)],110);
   }
-  if(!['hum','meal-break','token-game'].includes(action))return null;
+  if(!['hum','meal-break','token-game','eat','sneak','satisfied'].includes(action))return null;
   let index=0,t=Math.max(0,elapsed);while(index<c.times.length-1&&t>=c.times[index]){t-=c.times[index];index++;}
   // 前半段从当前姿势收回，后半段接着放下道具；第一张必须与被点击时相同。
-  const frames=index<c.frames.length/2?c.frames.slice(0,index+1).reverse():c.frames.slice(index);
-  return clip(c.atlas,frames,Math.min(85,1800/frames.length));
+  const retract=action!=='satisfied'&&index<c.frames.length/2;
+  const frames=retract?c.frames.slice(0,index+1).reverse():c.frames.slice(index);
+  const times=retract?c.times.slice(0,index+1).reverse():c.times.slice(index);
+  return clip(c.atlas,frames,times.map(ms=>Math.min(ms,85,1800/frames.length)));
  }
  function sample(action,elapsed,reduced=false,recovery=null){
   // 起步先由正面完整转向，再进入步态；转向期间主进程保持位置不动。
   const walking=['left','right'].includes(action);
   if(walking&&!reduced&&elapsed<600){
-   const frame=Math.min(7,Math.floor(Math.max(0,elapsed)/75));
-   return {...sample('idle',0,true),atlas:'motion-turn',columns:4,frame,flip:action==='left'&&frame>0,walking:false,blink:0};
+   const step=Math.max(0,elapsed)/18.75,index=Math.floor(step),slots=tracks['motion-turn'].slots;
+   return {...sample('idle',0,true),atlas:'motion-turn',columns:4,frame:slots[index],nextFrame:slots[index+1],frameMix:step-index,flip:action==='left',walking:false,blink:0};
   }
   if(walking&&!reduced)elapsed=Math.max(0,elapsed-600);
   const c=(action==='story-recover'&&recovery)||clips[action]||clips.idle;const duration=c.times.reduce((a,b)=>a+b,0);
@@ -188,5 +190,34 @@
   }
   return [...names];
  }
- return {clips,sample,blinkAt,transition,recoveryClip,atlasNames};
+ // The CPU fallback can use baked frames. GPU interpolation always reads original
+ // drawings, even halfway between two fallback slots or when playing backwards.
+ function track(slots,count,loop=false){
+  const end=loop?slots.length:slots.length-1,segments=loop?count:count-1;
+  const anchors=Array.from({length:segments+1},(_,i)=>Math.round(i*end/segments));
+  return {slots,anchors,loop};
+ }
+ const tracks={};
+ for(const [atlas,count] of Object.entries({'dense-wave':5,'dense-eat':8,'dense-sneak':4,'dense-dance':5,'dense-idle':4,'story-hum':7,'story-tail':4,'story-meal':5,'story-token':5})){
+  tracks[atlas]=track(seq(0,32),count);
+ }
+ tracks['inbetween-walk']=track(clips.right.frames,8,true);
+ const turnSlots=seq(0,33).map(i=>i%4===0?i/4:9+Math.floor(i/4)*3+i%4-1);
+ tracks['motion-turn']=track(turnSlots,9);
+ tracks['inbetween-jump']=track(clips.jump.frames,8);
+ tracks['inbetween-sleep']=track(clips.sleep.frames,8);
+ function flowPose(p){
+  const track=tracks[p.atlas];
+  if(!track||p.nextFrame===undefined)return p;
+  const {slots,anchors,loop}=track;
+  const from=slots.indexOf(p.frame),to=slots.indexOf(p.nextFrame);
+  if(from<0||to<0)return p;
+  const end=loop&&from===slots.length-1&&to===0?slots.length:to;
+  const position=from+(end-from)*p.frameMix;
+  let k=1;
+  while(k<anchors.length-1&&position>=anchors[k])k++;
+  const start=anchors[k-1],stop=anchors[k];
+  return {...p,frame:slots[start],nextFrame:slots[stop%slots.length],frameMix:(position-start)/(stop-start)};
+ }
+ return {clips,sample,blinkAt,transition,recoveryClip,atlasNames,tracks,flowPose};
 });

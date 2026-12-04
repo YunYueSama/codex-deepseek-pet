@@ -4,7 +4,7 @@ const bubble=document.querySelector('#bubble'),motionPreference=matchMedia('(pre
 let state={action:'idle',started:Date.now(),until:0,message:''},settings={},pointer=null,down=null,clickTimer=null;
 let lastHit=false,lastClick=0,lastFrameAt=0,lastDraw='',nextFrameAt=0;
 let kinetics={vx:0,vy:0},kineticsAt=0,sway=0,stretch=0;
-let walkOffset=0,walkElapsed=null;
+let walkOffset=0,walkClock=null;
 let assetsReady=false,lastPose=null,flowRenderer=null;
 function loadError(){bubble.textContent='角色素材无法加载，请从托盘退出后重新打开。';bubble.classList.add('visible');}
 const cache=new AtlasCache(name=>flowRenderer?.release(name),loadError);
@@ -27,9 +27,9 @@ async function loadAssets(){
 loadAssets().catch(loadError);
 function paint(p,alpha=1){
  const frame=p.blink>.35?1:p.frame,bitmap=cache.bitmap(p.atlas,frame);if(!bitmap)return;
- const img=flowRenderer?.render(p)||bitmap;
+ const img=flowRenderer?.render(PetMotion.flowPose(p))||bitmap;
  const grid=canvas.width/600;
- const px=Math.round((300+p.x)*grid)/grid,py=Math.round((560+p.y)*grid)/grid;
+ const px=Math.round(300*grid)/grid+p.x,py=Math.round(560*grid)/grid+p.y;
  ctx.save();ctx.globalAlpha=alpha;ctx.translate(px,py);ctx.rotate(p.rotation);ctx.scale((p.flip?-1:1)*p.scaleX,p.scaleY);
  ctx.drawImage(img,-300,-560,600,600);ctx.restore();
 }
@@ -41,8 +41,13 @@ function draw(now){
  const interval=reduced?250:1000/60;
  nextFrameAt+=interval;if(nextFrameAt<now-interval)nextFrameAt=now+interval;
  const dt=Math.min(.1,(now-lastFrameAt)/1000);lastFrameAt=now;
- let elapsed=Date.now()-state.started;
- if(['left','right'].includes(state.action)&&elapsed>=600&&walkElapsed!==null)elapsed=600+walkElapsed;
+ const clock=Date.now();
+ let elapsed=clock-state.started;
+ if(['left','right'].includes(state.action)&&elapsed>=600&&walkClock){
+  // Native movement and drawing run on separate clocks. Advance between two
+  // geometry messages at the measured gait rate, capped if the window stalls.
+  elapsed=600+walkClock.elapsed+Math.max(0,Math.min(32,clock-walkClock.at))*walkClock.rate;
+ }
  let pose=PetMotion.sample(state.action,elapsed,reduced,state.recovery);
  cache.current=pose.atlas;
  if(cache.groups.get(pose.atlas)?.size!==cache.size)cache.ensure(pose.atlas);
@@ -72,7 +77,7 @@ function updateHit(){
  let opaque=false;
  if(lastPose){const p=lastPose,dx=x-300-p.x,dy=y-560-p.y,c=Math.cos(p.rotation),s=Math.sin(p.rotation);
   let sx=(c*dx+s*dy)/((p.flip?-1:1)*p.scaleX)+300,sy=(-s*dx+c*dy)/p.scaleY+560;
-  const mapped=flowRenderer?.mapPoint(p,sx/600,sy/600);if(mapped){sx=mapped.x*600;sy=mapped.y*600;}
+  const mapped=flowRenderer?.ready?flowRenderer.mapPoint(PetMotion.flowPose(p),sx/600,sy/600):null;if(mapped){sx=mapped.x*600;sy=mapped.y*600;}
   if(sx>=0&&sx<600&&sy>=0&&sy<600){const hitFrame=p.blink>.35?1:(mapped?.frame??p.frame);
    opaque=cache.hit(p.atlas,hitFrame,sx/600,sy/600);}
  }
@@ -81,7 +86,7 @@ function updateHit(){
 }
 api?.onHitPoint(p=>{pointer={x:p.localX,y:p.localY};updateHit();});
 api?.onKinetics(value=>{kinetics=value;kineticsAt=performance.now();});
-api?.onWalkOffset(value=>{walkOffset=Number.isFinite(value?.offset)?value.offset:0;walkElapsed=Number.isFinite(value?.elapsed)?value.elapsed:null;});
+api?.onWalkOffset(value=>{walkOffset=value.offset;walkClock=Number.isFinite(value.elapsed)?value:null;});
 api?.onState(value=>{
  state=value;bubble.textContent=value.message;lastDraw='';
 });

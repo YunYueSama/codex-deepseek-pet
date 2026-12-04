@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const sharp = require('sharp');
-const { clips, atlasNames } = require('../../packages/core/motion.js');
+const { clips, atlasNames, tracks } = require('../../packages/core/motion.js');
 const root = path.resolve(__dirname, '../..'), dir = path.join(root,'assets/whale'), out = path.join(dir,'v4');
 const sizes = [192,256,512];
 function original(atlas, frame) {
@@ -36,7 +36,9 @@ async function build(){
     if(atlas==='work-think'){ids.add(6);ids.add(7);}
     if(atlas==='work-feedback')ids.add(3);
     if(atlas==='idle-front')ids.add(1);
-    if(atlas==='motion-turn')for(let i=0;i<8;i++)ids.add(i);
+    if(atlas==='motion-turn')for(const slot of tracks[atlas].slots)ids.add(slot);
+    const track=tracks[atlas];
+    if(track)for(const index of track.anchors)ids.add(track.slots[index % track.slots.length]);
     const frames=[...ids].sort((a,b)=>a-b);
     const columns= atlas==='idle-front'?2:['motion-extra','motion-basic'].includes(atlas)?8:4;
     const file=path.join(dir,atlas+'.png'),sourceSize=(await sharp(file).metadata()).width/columns;

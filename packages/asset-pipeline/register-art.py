@@ -2,12 +2,15 @@
 from pathlib import Path
 import cv2
 import numpy as np
+import json, subprocess
+from motion_field import inbetween, motion_field
 
 root = Path(__file__).resolve().parents[2]
 source = root / 'design/sources/work-v4'
 target = root / 'assets/whale'
 art = {}
-for name, rows in [('think',2),('walk',2),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('emotion',4)]:
+tracks = json.loads(subprocess.check_output(['node','-p',"JSON.stringify(require('./packages/core/motion.js').tracks)"],cwd=root))
+for name, rows in [('think',2),('walk',2),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4)]:
     image = cv2.imread(str(source / (name + '.png')), cv2.IMREAD_UNCHANGED)
     height, width = image.shape[:2]
     parts = []
@@ -38,20 +41,12 @@ for name, rows in [('think',2),('walk',2),('work',3),('stance',4),('physical',4)
         h,w = tile.shape[:2]
         canvas = np.zeros((512,512,4),'uint8')
         x = (512-w)//2
+        if name in ('feed', 'perform'):
+            # Register the planted shoes, so a waving tail cannot pull the face sideways.
+            _, shoe_x = np.where(tile[-7:, :, 3] > 160)
+            x = round(246 - float(np.median(shoe_x)))
         canvas[472-h:472,x:x+w] = tile
         frames.append(canvas)
-    if name == 'walk':
-        cycle = []
-        yy,xx = np.indices((512,512),dtype=np.float32)
-        def gray(frame):
-            a = frame[:,:,3:4]/255
-            return cv2.cvtColor((frame[:,:,:3]*a+240*(1-a)).astype('uint8'),cv2.COLOR_BGR2GRAY)
-        for i,first in enumerate(frames):
-            second = frames[(i+1)%len(frames)]
-            backward = cv2.calcOpticalFlowFarneback(gray(second),gray(first),None,.5,4,25,5,7,1.5,0)
-            mid = cv2.remap(first,xx+backward[:,:,0]*.5,yy+backward[:,:,1]*.5,cv2.INTER_NEAREST)
-            cycle.extend([first,mid])
-        frames = cycle
     art[name] = frames
 
 def save(name, frames, columns=4, cell=512):
@@ -68,40 +63,40 @@ def field(group,a,b):
     def lum(frame):
         opacity=frame[:,:,3:4].astype('float32')/255
         return cv2.cvtColor((frame[:,:,:3]*opacity+240*(1-opacity)).astype('uint8'),cv2.COLOR_BGR2GRAY)
-    return cv2.calcOpticalFlowFarneback(lum(art[group][b]),lum(art[group][a]),None,.5,4,25,5,7,1.5,0)
+    return motion_field(lum(art[group][a]),lum(art[group][b]),64)
 
 yy,xx=np.indices((512,512),dtype=np.float32)
-def sequence(group,keys,length):
-    result=[]
-    for t in np.linspace(0,len(keys)-1,length):
-        i=int(t);fraction=float(t-i);a=keys[i];b=keys[min(i+1,len(keys)-1)]
+def sequence(atlas,group,keys):
+    track = tracks[atlas]
+    slots, anchors = track['slots'], track['anchors']
+    result = [art[group][keys[0]]] * (max(slots)+1)
+    for index, slot in enumerate(slots):
+        i = min(len(anchors)-2, np.searchsorted(anchors,index,side='right')-1)
+        fraction = (index-anchors[i])/(anchors[i+1]-anchors[i])
+        a,b = keys[i], keys[(i+1)%len(keys)]
         if fraction>.5:a,b,fraction=b,a,1-fraction
         tile=art[group][a]
         if fraction>.001 and a!=b:
-            flow=field(group,a,b)
-            tile=cv2.remap(tile,xx+flow[:,:,0]*fraction,yy+flow[:,:,1]*fraction,cv2.INTER_LINEAR)
-        result.append(tile)
+            tile=inbetween(tile,field(group,a,b),fraction,xx,yy)
+        result[slot]=tile
     return result
 
 save('work-think',art['think']);save('work-feedback',art['work'])
-save('inbetween-walk',art['walk'])
+save('inbetween-walk',sequence('inbetween-walk','walk',list(range(8))))
 save('idle-front',[art['stance'][8],art['stance'][10]],2)
-save('motion-turn',[cv2.flip(f,1) for f in art['stance'][:8]])
-save('dense-idle',sequence('stance',[12,13,14,15],32))
+art['turn']=[cv2.flip(f,1) for f in art['stance'][:8]]+[art['walk'][0]]
+save('motion-turn',sequence('motion-turn','turn',list(range(9))))
+save('dense-idle',sequence('dense-idle','stance',[12,13,14,15]))
 for atlas,group,keys in [
     ('dense-wave','perform',[0,1,2,3,0]),('dense-dance','perform',[7,4,5,6,7]),
-    ('dense-sneak','food',[4,5,6,7]),('dense-eat','food',[0,1,2,3]),
+    ('dense-sneak','food',[4,7,6,4]),('dense-eat','feed',list(range(8))),
     ('story-hum','perform',[0,8,9,8,10,11,0]),('story-tail','perform',[12,13,14,15]),
     ('story-meal','food',[8,9,10,9,11]),('story-token','food',[12,13,14,15,12])]:
-    save(atlas,sequence(group,keys,32),cell=384 if atlas.startswith('story-') else 512)
+    save(atlas,sequence(atlas,group,keys),cell=384 if atlas.startswith('story-') else 512)
 # Preserve the nonsequential authored timeline indices for takeoff, landing and waking.
-import json,subprocess
-clips=json.loads(subprocess.check_output(['node','-p',"JSON.stringify(require('./packages/core/motion.js').clips)"],cwd=root))
 for action,keys in [('jump',list(range(8))),('sleep',list(range(8,16)))]:
-    clip=clips[action]; ids=clip['frames'];seq=sequence('physical',keys,len(ids))
-    atlas=sequence('physical',keys,max(ids)+1)
-    for frame,tile in zip(ids,seq):atlas[frame]=tile
-    save(clip['atlas'],atlas)
+    atlas='inbetween-'+action
+    save(atlas,sequence(atlas,'physical',keys))
 e=art['emotion'];w=art['work'];g=art['perform'];p=art['physical'];f=art['food'];n=art['stance']
 save('actions',[n[8],n[13],w[8],w[9],e[4],e[15],e[12],e[14],e[6],e[9],g[2],p[15],cv2.flip(art['walk'][0],1),art['walk'][0],e[2],p[4]])
 save('expressions',[e[0],e[1],e[2],e[1],f[4],f[5],f[6],f[7],w[9],e[3],e[5],e[10],g[4],g[6],n[14],p[15]])
