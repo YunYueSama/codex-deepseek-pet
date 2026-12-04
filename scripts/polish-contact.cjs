@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('fs'),path=require('path'),sharp=require('sharp');
-const {clips}=require('../src/renderer/motion.js');
+const {clips}=require('../packages/core/motion.js');
 (async()=>{
  const out=path.join(__dirname,'../artifacts/polish');fs.mkdirSync(out,{recursive:true});
  for(const name of ['jump','sleep','right']){

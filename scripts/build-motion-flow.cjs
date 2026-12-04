@@ -1,8 +1,8 @@
 'use strict';
 const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
-const root=path.join(__dirname,'..'),{clips}=require('../src/renderer/motion.js');
+const root=path.join(__dirname,'..'),{clips}=require('../packages/core/motion.js');
 fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
-const names=['right','wave','eat','hum','jump','land','sleep','wake','dance','sneak','meal-break','token-game','tail-sway','shift','settle','stretch','hungry','proud','protest','sad','surprise'];
+const names=['think','dictionary','waiting','understood','recheck','right','wave','eat','hum','jump','land','sleep','wake','dance','sneak','meal-break','token-game','tail-sway','shift','settle','stretch','hungry','proud','protest','sad','surprise'];
 const inputs=names.map(k=>clips[k]);
 for(const name of ['review','peek','shock','pout','sorry']){
  const c=clips[name];

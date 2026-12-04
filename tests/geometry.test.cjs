@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {clampWindowBounds,fixedSizeBounds}=require('../src/main/geometry.cjs');
+const {clampWindowBounds,fixedSizeBounds}=require('../packages/core/geometry.cjs');
 test('clampWindowBounds leaves a visible grip on screen', () => {
   const result = clampWindowBounds(
     { x: 5_000, y: -5_000, width: 360, height: 460 },

@@ -6,7 +6,7 @@ if(!process.versions.electron){
  const child=require('node:child_process').spawn(require('electron'),[__filename,`--test-user-data=${path.join(output,'profile')}`],{windowsHide:true,stdio:'inherit'});
  const timer=setTimeout(()=>child.kill(),120000);child.on('exit',code=>{clearTimeout(timer);process.exitCode=code??1;});
 }else{
- const {app,BrowserWindow}=require('electron'),sharp=require('sharp');require('../src/main/main.cjs');
+ const {app,BrowserWindow}=require('electron'),sharp=require('sharp');require('../apps/desktop/src/main/main.cjs');
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  app.whenReady().then(async()=>{try{
   let pet;for(let i=0;i<200;i++){pet=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('index.html'));if(pet&&await pet.webContents.executeJavaScript('assetsReady'))break;await sleep(100);}

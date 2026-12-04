@@ -1,7 +1,7 @@
 'use strict';
 const {app,BrowserWindow,screen}=require('electron');const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),http=require('node:http');
 const {spawn}=require('node:child_process');let fixture=null;
-const nativeMain=require('../src/main/main.cjs');
+const nativeMain=require('../apps/desktop/src/main/main.cjs');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(fn){for(let i=0;i<120;i++){const value=await fn();if(value)return value;await sleep(100);}throw new Error('UI condition timed out');}
 app.whenReady().then(async()=>{
@@ -17,15 +17,15 @@ app.whenReady().then(async()=>{
  const pet=await wait(()=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('index.html')));
  await wait(()=>panel.webContents.executeJavaScript('Boolean(window.petApi && document.querySelector("#focus"))'));
  await wait(()=>pet.webContents.executeJavaScript('assetsReady'));
- const cacheCheck=await pet.webContents.executeJavaScript(`(()=>{
-  let count=0;for(const action of Object.keys(PetMotion.clips)){
-   const c=PetMotion.clips[action],duration=c.times.reduce((a,b)=>a+b,0)+700;
-   for(let t=0;t<=duration;t+=17){const p=PetMotion.sample(action,t);const bitmap=spriteFrames[p.atlas]?.[p.blink>.35?1:p.frame];if(!(bitmap instanceof ImageBitmap))throw Error('Missing sprite '+action+':'+p.frame);}
+ const cacheCheck=await pet.webContents.executeJavaScript(`(async()=>{
+  let count=0;for(const name of PetMotion.atlasNames()){
+   if(!await cache.ensure(name))throw Error('Atlas unavailable: '+name);
+   for(const f of cache.meta[name].frames){if(!(cache.bitmap(name,f) instanceof ImageBitmap))throw Error('Missing '+name+':'+f);count++;}
+   if(cache.groups.size>cache.resident.size+5)throw Error('Atlas cache exceeded limit');
   }
-  for(const group of Object.values(spriteFrames))count+=Object.keys(group).length;
-  return {count,sourceImagesReleased:Object.values(images).every(img=>!(img instanceof HTMLImageElement))};
+  return {count,loaded:cache.groups.size,maskBytes:cache.mask.length};
  })()`);
- assert.ok(cacheCheck.count>100);assert.equal(cacheCheck.sourceImagesReleased,true);console.log('Predecoded sprite cache:',cacheCheck);
+ assert.ok(cacheCheck.count>200);assert.equal(cacheCheck.maskBytes,cacheCheck.count*512);
  const errors=[];for(const w of [pet,panel])w.webContents.on('console-message',(_e,level,message)=>{if(level>=3)errors.push(message);});
  const initial=pet.getBounds();
  await panel.webContents.executeJavaScript(`document.querySelector('[data-tab="settings"]').click();document.querySelector('[name="baseUrl"]').value='http://127.0.0.1:${server.address().port}/v1';document.querySelector('[name="model"]').value='mock-whale';document.querySelector('#settings-form').requestSubmit();`);
@@ -39,11 +39,8 @@ app.whenReady().then(async()=>{
  await panel.webContents.executeJavaScript('document.querySelector("#cancel").click()');
  await wait(()=>panel.webContents.executeJavaScript('!busy && document.querySelector("#messages").textContent.includes("这次回复已取消")'));
  assert.equal(await panel.webContents.executeJavaScript('document.querySelectorAll("#messages .assistant")[1].textContent'),'我在这里，');
- assert.equal(await panel.webContents.executeJavaScript('(async()=> (await api.settings()).value.history.length)()'),2);
- const maskReport=await pet.webContents.executeJavaScript('({bytes:Object.values(masks).reduce((n,a)=>n+a.byteLength,0),pixels:Object.values(images).reduce((n,img)=>n+img.width*img.height,0)})');
- assert.equal(maskReport.bytes,maskReport.pixels/8);console.log('Hit mask memory:',JSON.stringify(maskReport));
- await panel.webContents.executeJavaScript('document.querySelector("#feed").click()');await sleep(200);
- assert.equal(await pet.webContents.executeJavaScript('state.action'),'eat');
+ assert.equal(await panel.webContents.executeJavaScript('(async()=> (await api.settings()).value.history.length)()'),4);
+ await panel.webContents.executeJavaScript('document.querySelector("#feed").click()');await wait(()=>pet.webContents.executeJavaScript("state.action==='eat'"));
  await panel.webContents.executeJavaScript('document.querySelector("#focus").click()');await sleep(200);
  assert.equal(await pet.webContents.executeJavaScript('state.mode'),'focus');
  await pet.webContents.executeJavaScript('window.petApi.drag("start",{x:500,y:500});window.petApi.drag("move",{x:520,y:530});');await sleep(200);
@@ -95,8 +92,8 @@ app.whenReady().then(async()=>{
   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Fixture timeout')),10000);fixture.stdout.on('data',b=>{if(b.toString().includes('"ready":true')){clearTimeout(timer);resolve();}});});
   await wait(()=>nativeMain.nativeGeometry().windows.some(w=>w.pid===fixture.pid));
   // 只验收真实可见顶边；被其他窗口遮住时先报告测试前置条件，不将落地面误判为穿窗。
-  await wait(()=>{const g=nativeMain.nativeGeometry(),w=g.windows.find(w=>w.pid===fixture.pid);return w&&require('../src/main/physics.cjs').platforms(g.windows,area,pet.getBounds()).some(s=>s.handle===w.handle&&s.left<=target.x+200&&s.right>=target.x+200);});
-  const b=pet.getBounds(),foot=require('../src/main/physics.cjs').footOffset(b);
+  await wait(()=>{const g=nativeMain.nativeGeometry(),w=g.windows.find(w=>w.pid===fixture.pid);return w&&require('../packages/core/physics.cjs').platforms(g.windows,area,pet.getBounds()).some(s=>s.handle===w.handle&&s.left<=target.x+200&&s.right>=target.x+200);});
+  const b=pet.getBounds(),foot=require('../packages/core/physics.cjs').footOffset(b);
   const dx=target.x+200-b.width/2-b.x,dy=target.y-75-foot-b.y;
   await pet.webContents.executeJavaScript(`api.drag('start',{x:500,y:500});api.drag('move',{x:${500+dx},y:${500+dy}});`);
   // 停住鼠标后释放，不带人为测试移动的甩动速度。

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sanitizeSettings, DEFAULT_SETTINGS } = require('../src/main/settings.cjs');
+const { sanitizeSettings, DEFAULT_SETTINGS } = require('../apps/desktop/src/main/settings.cjs');
 
 test('sanitizeSettings accepts supported values', () => {
   assert.deepEqual(sanitizeSettings({

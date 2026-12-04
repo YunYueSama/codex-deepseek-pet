@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
-for(const folder of ['src','scripts']){
+for(const folder of ['apps/desktop/src','packages','scripts']){
  for(const file of fs.readdirSync(path.join(__dirname,'..',folder),{recursive:true})){
   if(!/\.(?:cjs|js|mjs)$/.test(file))continue;
   const result=spawnSync(process.execPath,['--check',path.join(__dirname,'..',folder,file)],{encoding:'utf8'});

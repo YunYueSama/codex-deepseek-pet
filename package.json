@@ -1,8 +1,8 @@
 {
   "name": "codex-deepseek-pet",
-  "version": "3.1.0-preview.10",
-  "description": "大肥鱼：聪明贪吃、有分寸的桌面伙伴",
-  "main": "src/main/main.cjs",
+  "version": "2.0.0",
+  "description": "蓝色大肥鱼桌宠 · DeepSeek-Pet",
+  "main": "apps/desktop/src/main/main.cjs",
   "author": "YunYueSama",
   "license": "SEE LICENSE IN LICENSE",
   "private": false,
@@ -18,17 +18,14 @@
     "test:electron": "node scripts/smoke-electron.cjs",
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win nsis portable",
-    "assets:build": "node scripts/build-hq.cjs && node scripts/build-brand.cjs && node scripts/build-assets.cjs && node scripts/build-motion-flow.cjs && node scripts/build-showcase.cjs",
-    "assets:brand": "node scripts/build-brand.cjs && node scripts/build-assets.cjs",
-    "assets:stories": "node scripts/build-stories.cjs && node scripts/build-stories-v2.cjs",
-    "assets:idle": "node scripts/build-idle-hq.cjs",
+    "assets:build": "node packages/asset-pipeline/redraw.cjs && node scripts/build-motion-flow.cjs && node packages/asset-pipeline/build.cjs && node packages/codex-exporter/build.cjs && node scripts/build-showcase.cjs",
     "assets:flow": "node scripts/build-motion-flow.cjs",
     "assets:fonts": "node scripts/build-fonts.cjs",
     "test:integration": "node scripts/integration.cjs"
   },
   "build": {
     "appId": "com.yunyuesama.codexpet",
-    "productName": "codex-deepseek-pet",
+    "productName": "蓝色大肥鱼桌宠",
     "asar": true,
     "npmRebuild": false,
     "directories": {
@@ -36,8 +33,12 @@
       "buildResources": "build"
     },
     "files": [
-      "src/**/*",
-      "assets/whale/**/*",
+      "apps/desktop/src/**/*",
+      "packages/core/**/*",
+      "packages/win32-host/**/*",
+      "assets/whale/v4/**/*",
+      "assets/whale/motion-flow.*",
+      "assets/whale/portrait.png",
       "assets/fonts/**/*",
       "build/icon.png",
       "codex-deepseek-pet/**/*",
@@ -61,7 +62,8 @@
         }
       ],
       "icon": "build/icon.ico",
-      "artifactName": "codex-deepseek-pet-Setup-${version}-${arch}.${ext}"
+      "artifactName": "DeepSeek-Pet-V2.0-Setup.${ext}",
+      "executableName": "DeepSeek-Pet"
     },
     "nsis": {
       "oneClick": false,
@@ -69,14 +71,14 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "codex-deepseek-pet"
+      "shortcutName": "蓝色大肥鱼桌宠"
     },
     "portable": {
-      "artifactName": "Whale-Companion-${version}-portable.exe"
+      "artifactName": "DeepSeek-Pet-V2.0.exe"
     },
     "asarUnpack": [
-      "src/main/foreground.ps1",
-      "src/main/window-probe.cs"
+      "packages/win32-host/foreground.ps1",
+      "packages/win32-host/window-probe.cs"
     ]
   },
   "devDependencies": {
@@ -86,5 +88,9 @@
     "png-to-ico": "3.0.2",
     "pngjs": "^7.0.0",
     "sharp": "^0.35.4"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

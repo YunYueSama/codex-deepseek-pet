@@ -7,8 +7,8 @@ let css=fs.readFileSync(path.join(source,'400.css'),'utf8');
 css=css.replace(/src: url\(\.\/files\/([^)]*\.woff2)\)[^;]*;/g,(_match,file)=>{
  const bytes=fs.readFileSync(path.join(source,'files',file));
  const name=`noto-serif-sc-${crypto.createHash('sha256').update(bytes).digest('hex').slice(0,12)}.woff2`;
- fs.writeFileSync(path.join(dest,name),bytes);return `src: url('../../assets/fonts/${name}') format('woff2');`;
+ fs.writeFileSync(path.join(dest,name),bytes);return `src: url('../../../../assets/fonts/${name}') format('woff2');`;
 });
-fs.writeFileSync(path.join(root,'src/renderer/fonts.css'),css);
+fs.writeFileSync(path.join(root,'apps/desktop/src/renderer/fonts.css'),css);
 fs.copyFileSync(path.join(source,'LICENSE'),path.join(dest,'OFL.txt'));
 console.log('Local Noto Serif SC subsets prepared.');

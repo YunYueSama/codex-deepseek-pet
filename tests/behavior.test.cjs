@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {Companion}=require('../src/main/behavior.cjs');
+const {Companion,TIMING}=require('../packages/core/behavior.cjs');
 function setup(){let time=100000;return {brain:new Companion({now:()=>time,random:()=>0}),advance:n=>time+=n};}
 test('dragging cannot be interrupted by random or lower priority actions',()=>{const {brain,advance}=setup();brain.interact('drag');assert.equal(brain.play('hungry','',1000,5),false);advance(1000);brain.tick();assert.equal(brain.action,'drag');brain.interact('drop');assert.equal(brain.action,'protest');});
 test('focus suppresses wandering and completes once at its deadline',()=>{const {brain,advance}=setup();brain.setMode('focus',1);advance(50000);brain.tick();assert.equal(brain.canWander(),false);advance(10001);brain.tick();assert.equal(brain.action,'stretch');assert.equal(brain.focusCount,1);advance(100000);brain.tick();assert.equal(brain.focusCount,1);});
@@ -11,25 +11,30 @@ test('chat prevents walking and idle action until completion',()=>{const {brain,
 test('repeated interaction keeps the animation start and postpones autonomous gestures',()=>{
  const {brain,advance}=setup();brain.interact('pet');const started=brain.started;
  advance(300);brain.interact('pet');assert.equal(brain.started,started);
- advance(10000);brain.tick();assert.equal(brain.action,'idle');assert.ok(brain.nextIdle>brain.now());assert.ok(brain.nextIdle<=brain.until+40000);
+ const clipDuration=require('../packages/core/motion.js').clips.happy.times.reduce((a,b)=>a+b,0);
+ advance(6000);brain.tick();assert.equal(brain.action,'idle');
+ assert.ok(brain.nextIdle>=started+clipDuration+TIMING.idlePauseMin);
 });
 test('autonomous gestures are spaced and do not repeat the last two',()=>{
  const {brain,advance}=setup(),seen=[];
  assert.ok(brain.nextIdle-brain.now()>=3000&&brain.nextIdle-brain.now()<=5000);
- for(let i=0;i<4;i++){advance(brain.nextIdle-brain.now()+1);brain.tick();assert.ok(!seen.slice(-2).includes(brain.action));seen.push(brain.action);assert.equal(brain.message,'');advance(brain.until-brain.now()+1);brain.tick();assert.equal(brain.action,'idle');assert.ok(brain.nextIdle-brain.now()>=3000&&brain.nextIdle-brain.now()<=5000);}
+ for(let i=0;i<4;i++){advance(brain.nextIdle-brain.now()+1);brain.tick();assert.ok(!seen.slice(-2).includes(brain.action));seen.push(brain.action);assert.equal(brain.message,'');advance(brain.until-brain.now()+1);brain.tick();assert.equal(brain.action,'idle');assert.ok(brain.nextIdle-brain.now()>=TIMING.idlePauseMin-1&&brain.nextIdle-brain.now()<=TIMING.idlePauseMax);}
 });
 
 test('finite interaction releases its lock when the drawn clip ends',()=>{
  const {brain,advance}=setup();brain.interact('dance');
- const duration=require('../src/renderer/motion.js').clips.dance.times.reduce((a,b)=>a+b,0);
+ const duration=require('../packages/core/motion.js').clips.dance.times.reduce((a,b)=>a+b,0);
  assert.equal(brain.until-brain.started,duration);advance(duration+1);brain.tick();assert.equal(brain.action,'idle');
 });
 
 test('ten minute company rhythm mixes short gestures and eligible performances without sleep or physical events',()=>{
- const {brain,advance}=setup();let last=brain.revision;const events=[];
- for(let i=0;i<600;i++){advance(1000);brain.context({idleSeconds:0});brain.tick();if(last!==brain.revision&&brain.action!=='idle')events.push(brain.action);last=brain.revision;}
- // 动作缩短后次数可增加，但每次仍须经过至少三秒待机；十分钟不可能超过 200 次。
- assert.ok(events.length>=70&&events.length<=200);assert.ok(new Set(events).size>=6);assert.ok(events.every(a=>!['sleep','curl','drag','fall','land','left','right'].includes(a)));
+ const {brain,advance}=setup();let last=brain.revision,lastEnd=null;const events=[],gaps=[];
+ for(let i=0;i<600;i++){advance(1000);brain.context({idleSeconds:0});brain.tick();if(last!==brain.revision&&brain.action!=='idle'){
+   events.push(brain.action);if(lastEnd!==null)gaps.push(brain.started-lastEnd);lastEnd=brain.until;
+  }last=brain.revision;}
+ assert.ok(events.length>=40&&events.length<=75,`${events.length} autonomous actions in ten minutes`);
+ assert.ok(gaps.every(ms=>ms>=TIMING.idlePauseMin-1000),`shortest pause ${Math.min(...gaps)}ms`);
+ assert.ok(new Set(events).size>=6);assert.ok(events.every(a=>!['sleep','curl','drag','fall','land','left','right'].includes(a)));
 });
 test('expressive idle needs context and quiet/fullscreen suppresses autonomous motion',()=>{
  const {brain,advance}=setup();brain.fullness=20;advance(180001);brain.tick();assert.equal(brain.action,'meal-break');
@@ -38,24 +43,24 @@ test('expressive idle needs context and quiet/fullscreen suppresses autonomous m
  brain.setMode('company');brain.context({fullscreen:true});advance(60000);brain.tick();assert.equal(brain.action,'idle');
 });
 
-test('stories start within 25 seconds, rotate at 25-40 seconds and respect 90-second per-story cooldown',()=>{
+test('stories start within 15-25 seconds, rotate after three to five minutes and respect a ten-minute per-story cooldown',()=>{
  const {brain,advance}=setup();brain.category='media';
  assert.ok(brain.nextStory-brain.now()>=15000&&brain.nextStory-brain.now()<=25000);
- advance(15001);brain.tick();assert.equal(brain.action,'hum');
- assert.equal(brain.storyCooldowns.get('hum')-brain.now(),90000);
+ advance(brain.nextStory-brain.now()+1);brain.tick();assert.equal(brain.action,'hum');
+ assert.equal(brain.storyCooldowns.get('hum')-brain.now(),TIMING.storyCooldown);
  const nextStory=()=>{advance(brain.until-brain.now()+1);brain.tick();advance(Math.max(brain.nextIdle,brain.nextStory)-brain.now()+1);brain.tick();};
  nextStory();assert.equal(brain.action,'token-game');
  nextStory();assert.equal(brain.action,'meal-break');
- advance(40000);brain.tick();advance(3001);brain.tick();assert.equal(brain.action,'hum');
+ advance(Math.max(brain.nextIdle,brain.nextStory,brain.storyCooldowns.get('hum'))-brain.now()+1);brain.tick();assert.equal(brain.action,'hum');
 });
 test('story pet interruption preserves current original frame and recovers within 1.8 seconds',()=>{
- const {sample,clips}=require('../src/renderer/motion.js');
+ const {sample,clips}=require('../packages/core/motion.js');
  for(const action of ['hum','meal-break','token-game'])for(const progress of [.1,.5,.9]){
   const elapsed=clips[action].times.reduce((a,b)=>a+b,0)*progress;
   const {brain,advance}=setup();brain.interact(action);advance(elapsed);
   const before=sample(action,elapsed);brain.interact('pet');assert.equal(brain.action,'story-recover');
   const after=sample(brain.action,0,false,brain.recovery);assert.equal(after.atlas,before.atlas);assert.equal(after.frame,before.frame);
-  assert.ok(brain.until-brain.started<=1800);advance(1801);brain.tick();assert.equal(brain.action,'idle');
+  assert.ok(brain.until-brain.started<=1800);advance(1801);brain.tick();assert.equal(brain.action,'happy');
  }
 });
 test('quiet, focus, fullscreen, away and chat suppress automatic stories',()=>{

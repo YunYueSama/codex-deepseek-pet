@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
-const root=path.join(__dirname,'..'),{clips,sample}=require('../src/renderer/motion.js');
+const root=path.join(__dirname,'..'),{clips,sample}=require('../packages/core/motion.js');
 const context={};vm.runInNewContext(fs.readFileSync(path.join(root,'assets/whale/motion-flow.js'),'utf8'),context);const data=context.PetFlowData;
 test('motion fields match the current original drawings and every supported frame boundary',()=>{
  for(const [atlas,hash]of Object.entries(data.sourceHashes))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'assets/whale',atlas+'.png'))).digest('hex'),hash,`${atlas}: regenerate motion fields after redrawing`);

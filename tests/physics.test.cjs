@@ -1,10 +1,10 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {platforms,advance,footOffset}=require('../src/main/physics.cjs');const {sample}=require('../src/renderer/motion.js');
+const {platforms,advance,footOffset}=require('../packages/core/physics.cjs');const {sample}=require('../packages/core/motion.js');
 const area={x:0,y:0,width:1920,height:1080},size={width:300,height:360};
 test('tiny pet uses body size for its foot inside the minimum host window',()=>{
  const tiny={width:32,height:32,bodyWidth:3};
- assert.ok(Math.abs(footOffset(tiny)-(32-3*(8/300+1-238/256)))<1e-9);
+ assert.ok(Math.abs(footOffset(tiny)-(32-3*(8/300+1-472/512)))<1e-9);
  const surfaces=platforms([],area,tiny);
  const landed=advance({x:500,y:1080-footOffset(tiny)-1,vx:0,vy:100},.04,surfaces,area,tiny);
  assert.equal(landed.y+footOffset(tiny),1080);

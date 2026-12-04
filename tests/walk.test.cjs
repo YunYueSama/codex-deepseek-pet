@@ -1,5 +1,5 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),{advanceWalk}=require('../src/main/walk.cjs');
+const test=require('node:test'),assert=require('node:assert/strict'),{advanceWalk}=require('../packages/core/walk.cjs');
 test('fractional walking preserves distance at tiny scales in both directions',()=>{
  for(const direction of [-1,1])for(const scale of [.01,.25,1]){
   let x=0,remainder=0;

@@ -17,40 +17,51 @@ function paletteSamples(data,info){
  for(let y=0;y<info.height;y+=4)for(let x=0;x<info.width;x+=4){
   const i=(y*info.width+x)*4;if(data[i+3]<200)continue;
   const {h,s,v}=rgbToHsv(data[i],data[i+1],data[i+2]);
-  if(h>=215&&h<=270&&s>.2&&v>.16&&v<.92){hues.push(h);saturations.push(s);}
+  if(h>=200&&h<360&&s>.2&&v>.16&&v<.97){hues.push(h);saturations.push(s);}
  }
  if(!hues.length)throw Error('No blue character colors found for palette normalization');
  hues.sort((a,b)=>a-b);saturations.sort((a,b)=>a-b);
  return {hues,saturations,medianHue:quantile(hues,.5),medianSaturation:quantile(saturations,.5)};
 }
 function makeLut(source,target,length){
- const points=[0,.1,.25,.5,.75,.9,1].map(p=>[quantile(source,p),quantile(target,p)]);
+ const raw=[0,.1,.25,.5,.75,.9,.95,.98,.99,.995,.999,1].map(p=>[quantile(source,p),quantile(target,p)]),points=[];
+ for(const [x,y]of raw){
+  const last=points.at(-1);if(last?.x===x){last.sum+=y;last.count++;last.y=last.sum/last.count;}
+  else points.push({x,y,sum:y,count:1});
+ }
  const lut=new Float32Array(length);let segment=0;
  for(let i=0;i<length;i++){
-  while(segment<points.length-2&&i>points[segment+1][0])segment++;
-  const [x0,y0]=points[segment],[x1,y1]=points[segment+1],ratio=(i-x0)/Math.max(.0001,x1-x0);
-  lut[i]=Math.max(points[0][1],Math.min(points.at(-1)[1],y0+(y1-y0)*ratio));
+  while(segment<points.length-2&&i>points[segment+1].x)segment++;
+  const {x:x0,y:y0}=points[segment],{x:x1,y:y1}=points[segment+1],ratio=(i-x0)/Math.max(.0001,x1-x0);
+  lut[i]=Math.max(points[0].y,Math.min(points.at(-1).y,y0+(y1-y0)*ratio));
  }
  return lut;
 }
-async function normalizeFrames(frames,reference){
+async function normalizeFrames(frames,reference,{perImage=false}={}){
  const ref=await sharp(reference).ensureAlpha().raw().toBuffer({resolveWithObject:true});
  const target=paletteSamples(ref.data,ref.info),images=[];
  for(const frame of frames)images.push(await sharp(frame).ensureAlpha().raw().toBuffer({resolveWithObject:true}));
  const channels=images.map(({data,info})=>paletteSamples(data,info)),hues=channels.flatMap(x=>x.hues).sort((a,b)=>a-b),saturations=channels.flatMap(x=>x.saturations).sort((a,b)=>a-b);
  const source={medianHue:quantile(hues,.5),medianSaturation:quantile(saturations,.5)};
- const hueLut=makeLut(hues,target.hues,360),satLut=makeLut(saturations.map(x=>x*255),target.saturations.map(x=>x*255),256);
+ const makePalette=profile=>({
+  hueLut:makeLut(profile.hues,target.hues,360),
+  satLut:makeLut(profile.saturations.map(x=>x*255),target.saturations.map(x=>x*255),256),
+ });
+ const shared=makePalette({hues,saturations}),palettes=perImage?channels.map(makePalette):images.map(()=>shared);
  const output=[];
- for(const {data,info}of images){
+ for(const [index,{data,info}]of images.entries()){
+  const {hueLut,satLut}=palettes[index];
   for(let i=0;i<data.length;i+=4){
    if(data[i+3]<16)continue;
    const color=rgbToHsv(data[i],data[i+1],data[i+2]);
-   if(color.h<215||color.h>270||color.s<.2||color.v<.16||color.v>.92)continue;
-   const [r,g,b]=hsvToRgb(hueLut[Math.min(359,Math.floor(color.h))],satLut[Math.min(255,Math.round(color.s*255))]/255,color.v);
+   if(color.h<200||color.s<.2||color.v<.16||color.v>.97)continue;
+   let [r,g,b]=hsvToRgb(hueLut[Math.min(359,Math.floor(color.h))],satLut[Math.min(255,Math.round(color.s*255))]/255,color.v);
+   // 分位映射会把极少数杂色推成亮洋红；设定图没有这种角色色，归回标准蓝相。
+   if(r>180&&r>g+80&&b>g+80)[r,g,b]=hsvToRgb(target.medianHue,satLut[Math.min(255,Math.round(color.s*255))]/255,color.v);
    data[i]=r;data[i+1]=g;data[i+2]=b;
   }
   output.push(await sharp(data,{raw:info}).png().toBuffer());
  }
- return {frames:output,report:{reference:{medianHue:target.medianHue,medianSaturation:target.medianSaturation},source,frames:frames.length}};
+ return {frames:output,report:{reference:{medianHue:target.medianHue,medianSaturation:target.medianSaturation},source,frames:frames.length,perImage}};
 }
 module.exports={normalizeFrames};

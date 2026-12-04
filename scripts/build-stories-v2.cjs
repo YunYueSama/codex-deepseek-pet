@@ -7,8 +7,8 @@ const root=path.join(__dirname,'..'),source=path.join(root,'design/sources/stori
 async function main(){
  const tmp=path.join(root,'artifacts/stories');fs.mkdirSync(tmp,{recursive:true});
  await require('./build-idle-hq.cjs').buildIdle();
- const paletteTarget=await sharp(path.join(root,'assets/whale/idle-front.png')).extract({left:0,top:0,width:1024,height:1024}).resize(512,512).png().toBuffer();
- const paletteReport={reference:'assets/whale/idle-front.png#frame-0',groups:{}};
+ const paletteTarget=path.join(root,'design/character-standard.png');
+ const paletteReport={reference:'design/character-standard.png',groups:{}};
  for(const name of ['hum','meal','token','walk']){
   const file=path.join(source,name+'.png'),m=await sharp(file).metadata(),frames=[];
   for(let page=0;page<(name==='walk'?1:2);page++){

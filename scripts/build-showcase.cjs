@@ -4,7 +4,7 @@ const sharp=require('sharp'),path=require('node:path');
 const root=path.join(__dirname,'..');
 const entries=[
  ['idle-front',0,'正面待机'],
- ['dense-walk',0,'走路'],
+ ['inbetween-walk',0,'走路'],
  ['dense-eat',16,'吃点东西'],
  ['story-hum',8,'偷偷哼歌'],
 ];

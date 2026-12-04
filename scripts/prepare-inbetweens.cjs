@@ -1,5 +1,5 @@
 'use strict';
-const fs=require('fs'),path=require('path'),sharp=require('sharp'),{clips}=require('../src/renderer/motion.js');
+const fs=require('fs'),path=require('path'),sharp=require('sharp'),{clips}=require('../packages/core/motion.js');
 const out=path.join(__dirname,'../design/sources/inbetween-v1');fs.mkdirSync(out,{recursive:true});
 (async()=>{const manifest={};
  for(const [name,action]of [['walk','right'],['jump','jump'],['sleep','sleep']]){

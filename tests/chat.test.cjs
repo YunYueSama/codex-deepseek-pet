@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const http=require('node:http');const {endpoint,complete}=require('../src/main/chat.cjs');
+const http=require('node:http');const {endpoint,complete}=require('../apps/desktop/src/main/chat.cjs');
 test('endpoint allows TLS and loopback, rejects credential URLs and remote HTTP',()=>{
  assert.equal(endpoint('http://127.0.0.1:1234/v1/'),'http://127.0.0.1:1234/v1/chat/completions');
  assert.equal(endpoint('https://api.deepseek.com/v1/chat/completions'),'https://api.deepseek.com/v1/chat/completions');

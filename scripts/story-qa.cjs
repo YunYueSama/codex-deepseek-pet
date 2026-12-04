@@ -5,7 +5,7 @@ if(!process.versions.electron){
  const child=require('node:child_process').spawn(require('electron'),[__filename,`--test-user-data=${path.join(output,'profile')}`,'--panel'],{windowsHide:true,stdio:'inherit'});
  const timer=setTimeout(()=>child.kill(),90000);child.on('exit',code=>{clearTimeout(timer);process.exitCode=code??1;});
 }else{
- const {app,BrowserWindow}=require('electron'),sharp=require('sharp');require('../src/main/main.cjs');
+ const {app,BrowserWindow}=require('electron'),sharp=require('sharp');require('../apps/desktop/src/main/main.cjs');
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  async function wait(fn){for(let i=0;i<150;i++){if(await fn())return;await sleep(100);}throw Error('Story UI timeout');}
  app.whenReady().then(async()=>{try{
@@ -25,10 +25,11 @@ if(!process.versions.electron){
   report.pacing=await pet.webContents.executeJavaScript(`(()=>{paint=qaPaint;const t=qaTimes,d=t.slice(1).map((v,i)=>v-t[i]).sort((a,b)=>a-b);return {frames:t.length,fps:(t.length-1)*1000/(t.at(-1)-t[0]),p95:d[Math.floor(d.length*.95)],max:d.at(-1)};})()`);
   assert.ok(report.pacing.fps>=55,JSON.stringify(report.pacing));
   // 检查真正 Canvas 输出，预览文件使用同一采样函数与 paint 路径。
-  const captureActions=Object.keys(require('../src/renderer/motion.js').clips).filter(a=>a!=='story-recover');
+  const captureActions=Object.keys(require('../packages/core/motion.js').clips).filter(a=>a!=='story-recover');
   for(const [row,action]of captureActions.entries()){
    console.log('Capturing',action);
-   const c=require('../src/renderer/motion.js').clips[action],frames=[];let elapsed=['left','right'].includes(action)?600:0;
+   const c=require('../packages/core/motion.js').clips[action],frames=[];
+   for(const name of c.atlas==='legacy'?['actions','expressions']:[c.atlas])await pet.webContents.executeJavaScript('cache.ensure('+JSON.stringify(name)+')');let elapsed=['left','right'].includes(action)?600:0;
    report.clips[action]={originalFrames:c.frames.length,durationMs:c.times.reduce((a,b)=>a+b,0)};
    for(let i=0;i<c.frames.length;i++){
     const png=await pet.webContents.executeJavaScript(`ctx.clearRect(0,0,600,600);paint(PetMotion.sample(${JSON.stringify(action)},${elapsed}));canvas.toDataURL();`);
@@ -48,7 +49,7 @@ if(!process.versions.electron){
    await panel.webContents.executeJavaScript(`api.scale(${scale});`);
    await sleep(200);report.scales.push({scale,bounds:pet.getBounds()});
   }
-  report.maskBytes=await pet.webContents.executeJavaScript('Object.values(masks).reduce((n,m)=>n+m.byteLength,0)');
+  report.maskBytes=await pet.webContents.executeJavaScript('cache.mask.length');
   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));
  }catch(error){console.error(error);process.exitCode=1;}finally{app.exit(process.exitCode||0);}});
 }
