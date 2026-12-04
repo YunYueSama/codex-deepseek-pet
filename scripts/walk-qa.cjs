@@ -9,13 +9,13 @@ else{
   for(const direction of [1,-1]){
    const testWalk=main.startTestWalk(position,direction*90);const samples=[];let previous=testWalk.startX,previousPhase=0;
    for(let i=0;i<300;i++){
-    await sleep(30);const state=main.walkState(),render=await pet.webContents.executeJavaScript('({elapsed:walkClock?.elapsed??null,offset:walkOffset,flow:flowRenderer?.ready})');
+    await sleep(30);const state=main.walkState(),render=await pet.webContents.executeJavaScript('({elapsed:walkClock?.elapsed??null,offset:walkOffset,alignment:!!PetPoseAlignment.entries["inbetween-walk:0:4"]})');
     assert.ok((state.bounds.x-previous)*direction>=0,'native position must not jump backward');previous=state.bounds.x;
     if(state.target!==null&&render.elapsed!==null){assert.ok(render.elapsed>=previousPhase);previousPhase=render.elapsed;assert.ok(Math.abs(render.elapsed-state.travel/55*1000)<100,'gait phase must follow travelled distance');}
     samples.push({...state,render,at:Date.now()});if(state.target===null)break;
    }
    assert.equal(main.walkState().target,null,'walk must reach endpoint');assert.equal(pet.getBounds().x,testWalk.target);
-   assert.ok(samples.some(s=>s.travel>0&&s.render.flow),'real movement must use enabled interpolation');
+   assert.ok(samples.some(s=>s.travel>0&&s.render.alignment),'real movement must use enabled interpolation');
    await sleep(100);assert.equal(await pet.webContents.executeJavaScript('walkClock'),null,'stop must reset walking phase');report.push({direction,samples});
   }
   fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));console.log('Actual left/right walking, monotonic displacement, distance-driven gait and stop reset passed');

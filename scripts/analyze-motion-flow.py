@@ -1,4 +1,4 @@
-"""分析整幅原画之间的运动对应关系；输出向量场数据，不修改或生成角色原画。"""
+"""Measure one rigid alignment per adjacent pair of original poses."""
 import json
 import hashlib
 import sys
@@ -8,10 +8,10 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'packages/asset-pipeline'))
-from motion_field import motion_field
+from rigid_motion import alignment
 manifest = json.loads((ROOT / 'artifacts/flow-input.json').read_text(encoding='utf-8'))
-size, grid, columns = 256, 64, 8
-cache, fields, entries = {}, [], {}
+size = 256
+cache, entries = {}, {}
 
 def frame(atlas, number):
     key = (atlas, number)
@@ -35,20 +35,10 @@ for group in manifest:
         if key in entries:
             continue
         first, second = frame(group['atlas'], a), frame(group['atlas'], b)
-        vectors = []
-        for before, after in [(first, second), (second, first)]:
-            vectors.append(motion_field(before, after, grid))
-        encoded = np.clip(np.rint(np.concatenate(vectors, axis=2) * 4 + 128), 1, 255).astype(np.uint8)
-        entries[key] = len(fields)
-        fields.append(encoded)
+        entries[key] = alignment(first, second, group['atlas'] in ('dense-eat','story-meal'))
 
-# PNG 只是四通道向量数据容器；RGBA 分别保存前向 dx/dy 与反向 dx/dy。
-atlas = np.full(((len(fields)+columns-1)//columns*grid, columns*grid, 4), 128, np.uint8)
-for i, field in enumerate(fields):
-    y, x = i//columns*grid, i % columns*grid
-    atlas[y:y+grid, x:x+grid] = field
-cv2.imwrite(str(ROOT/'assets/whale/motion-flow.png'), cv2.cvtColor(atlas, cv2.COLOR_RGBA2BGRA))
-data = {'size': size, 'grid': grid, 'columns': columns, 'rows': atlas.shape[0]//grid, 'entries': entries}
-data['sourceHashes'] = {name:hashlib.sha256((ROOT/'assets/whale'/f'{name}.png').read_bytes()).hexdigest() for name in {g['atlas'] for g in manifest}}
-(ROOT/'assets/whale/motion-flow.js').write_text('globalThis.PetFlowData='+json.dumps(data,separators=(',', ':'))+';\n', encoding='utf-8')
-print(f'Analyzed {len(fields)} forward/backward frame pairs')
+data = {'entries': entries, 'sourceHashes': {
+    name: hashlib.sha256((ROOT/'assets/whale'/f'{name}.png').read_bytes()).hexdigest()
+    for name in sorted({g['atlas'] for g in manifest})}}
+(ROOT/'assets/whale/pose-alignment.js').write_text('globalThis.PetPoseAlignment='+json.dumps(data,separators=(',', ':'))+';\n', encoding='utf-8')
+print(f'Registered {len(entries)} whole-drawing alignments')

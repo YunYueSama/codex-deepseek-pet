@@ -1,23 +1,25 @@
-"""Register complete drawings to the same floor. Mid-steps use one warped drawing."""
+"""Register whole drawings to a common floor and bake rigid pose transitions."""
 from pathlib import Path
 import cv2
 import numpy as np
 import json, subprocess
-from motion_field import inbetween, motion_field
+from rigid_motion import inbetween, alignment
 
 root = Path(__file__).resolve().parents[2]
 source = root / 'design/sources/work-v4'
 target = root / 'assets/whale'
 art = {}
 tracks = json.loads(subprocess.check_output(['node','-p',"JSON.stringify(require('./packages/core/motion.js').tracks)"],cwd=root))
-for name, rows in [('think',2),('walk',2),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4)]:
+for name, rows in [('think',2),('walk',2),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4),('rest',3),('meal',3),('turn-right',2)]:
     image = cv2.imread(str(source / (name + '.png')), cv2.IMREAD_UNCHANGED)
     height, width = image.shape[:2]
     parts = []
     for row in range(rows):
         for column in range(4):
-            tile = image[round(row*height/rows):round((row+1)*height/rows),
-                         round(column*width/4):round((column+1)*width/4)].copy()
+            # A lying pose extends a few pixels into its neighbour's empty margin.
+            pad = 14 if name=='rest' else 0
+            tile = image[max(0,round(row*height/rows)-pad):round((row+1)*height/rows)+pad,
+                         max(0,round(column*width/4)-pad):round((column+1)*width/4)+pad].copy()
             alpha = tile[:, :, 3]
             # Keep the character, including internal transparent gaps, discard isolated border noise.
             count, labels, stats, _ = cv2.connectedComponentsWithStats((alpha > 45).astype('uint8'))
@@ -41,7 +43,7 @@ for name, rows in [('think',2),('walk',2),('work',3),('stance',4),('physical',4)
         h,w = tile.shape[:2]
         canvas = np.zeros((512,512,4),'uint8')
         x = (512-w)//2
-        if name in ('feed', 'perform'):
+        if name in ('feed', 'perform','meal'):
             # Register the planted shoes, so a waving tail cannot pull the face sideways.
             _, shoe_x = np.where(tile[-7:, :, 3] > 160)
             x = round(246 - float(np.median(shoe_x)))
@@ -59,13 +61,12 @@ def save(name, frames, columns=4, cell=512):
 
 from functools import lru_cache
 @lru_cache(maxsize=32)
-def field(group,a,b):
+def pose_alignment(group,a,b):
     def lum(frame):
         opacity=frame[:,:,3:4].astype('float32')/255
         return cv2.cvtColor((frame[:,:,:3]*opacity+240*(1-opacity)).astype('uint8'),cv2.COLOR_BGR2GRAY)
-    return motion_field(lum(art[group][a]),lum(art[group][b]),64)
+    return alignment(lum(art[group][a]),lum(art[group][b]),group in ('feed','meal'))
 
-yy,xx=np.indices((512,512),dtype=np.float32)
 def sequence(atlas,group,keys):
     track = tracks[atlas]
     slots, anchors = track['slots'], track['anchors']
@@ -74,29 +75,35 @@ def sequence(atlas,group,keys):
         i = min(len(anchors)-2, np.searchsorted(anchors,index,side='right')-1)
         fraction = (index-anchors[i])/(anchors[i+1]-anchors[i])
         a,b = keys[i], keys[(i+1)%len(keys)]
-        if fraction>.5:a,b,fraction=b,a,1-fraction
-        tile=art[group][a]
-        if fraction>.001 and a!=b:
-            tile=inbetween(tile,field(group,a,b),fraction,xx,yy)
+        tile=art[group][b if fraction==1 else a]
+        if 0<fraction<1 and a!=b:
+            tile=inbetween(art[group][a],art[group][b],pose_alignment(group,a,b),fraction)
         result[slot]=tile
     return result
 
-save('work-think',art['think']);save('work-feedback',art['work'])
+neutral=art['stance'][8]
+save('work-think',[neutral]+art['think'][1:]);save('work-feedback',art['work']+[neutral])
 save('inbetween-walk',sequence('inbetween-walk','walk',list(range(8))))
 save('idle-front',[art['stance'][8],art['stance'][10]],2)
-art['turn']=[cv2.flip(f,1) for f in art['stance'][:8]]+[art['walk'][0]]
+art['turn']=[neutral]+art['turn-right'][1:8]+[art['walk'][0]]
+art['turn-left']=[neutral]+art['stance'][1:8]+[cv2.flip(art['walk'][0],1)]
 save('motion-turn',sequence('motion-turn','turn',list(range(9))))
+save('motion-turn-left',sequence('motion-turn-left','turn-left',list(range(9))))
+art['meal']=[neutral]+art['meal']+[neutral]
+art['rest'][0]=neutral
+art['hum']=[neutral]+[art['perform'][i] for i in (8,9,8,10,11)]+[neutral]
+art['puzzle']=[neutral]+[art['food'][i] for i in (12,13,14,15,12)]+[neutral]
 save('dense-idle',sequence('dense-idle','stance',[12,13,14,15]))
 for atlas,group,keys in [
     ('dense-wave','perform',[0,1,2,3,0]),('dense-dance','perform',[7,4,5,6,7]),
     ('dense-sneak','food',[4,7,6,4]),('dense-eat','feed',list(range(8))),
-    ('story-hum','perform',[0,8,9,8,10,11,0]),('story-tail','perform',[12,13,14,15]),
-    ('story-meal','food',[8,9,10,9,11]),('story-token','food',[12,13,14,15,12])]:
+    ('story-hum','hum',list(range(7))),('story-tail','perform',[12,13,14,15]),
+    ('story-meal','meal',list(range(14))),('story-token','puzzle',list(range(7)))]:
     save(atlas,sequence(atlas,group,keys),cell=384 if atlas.startswith('story-') else 512)
 # Preserve the nonsequential authored timeline indices for takeoff, landing and waking.
-for action,keys in [('jump',list(range(8))),('sleep',list(range(8,16)))]:
+for action,group,keys in [('jump','physical',list(range(8))),('sleep','rest',list(range(12)))]:
     atlas='inbetween-'+action
-    save(atlas,sequence(atlas,'physical',keys))
+    save(atlas,sequence(atlas,group,keys))
 e=art['emotion'];w=art['work'];g=art['perform'];p=art['physical'];f=art['food'];n=art['stance']
 save('actions',[n[8],n[13],w[8],w[9],e[4],e[15],e[12],e[14],e[6],e[9],g[2],p[15],cv2.flip(art['walk'][0],1),art['walk'][0],e[2],p[4]])
 save('expressions',[e[0],e[1],e[2],e[1],f[4],f[5],f[6],f[7],w[9],e[3],e[5],e[10],g[4],g[6],n[14],p[15]])

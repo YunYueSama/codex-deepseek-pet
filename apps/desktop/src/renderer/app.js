@@ -5,9 +5,9 @@ let state={action:'idle',started:Date.now(),until:0,message:''},settings={},poin
 let lastHit=false,lastClick=0,lastFrameAt=0,lastDraw='',nextFrameAt=0;
 let kinetics={vx:0,vy:0},kineticsAt=0,sway=0,stretch=0;
 let walkOffset=0,walkClock=null;
-let assetsReady=false,lastPose=null,flowRenderer=null;
+let assetsReady=false,lastPose=null,paintedHit=null;
 function loadError(){bubble.textContent='角色素材无法加载，请从托盘退出后重新打开。';bubble.classList.add('visible');}
-const cache=new AtlasCache(name=>flowRenderer?.release(name),loadError);
+const cache=new AtlasCache(loadError);
 let poseKey='',transitionFrom=null,transitionAt=0;
 // 直接按显示尺寸与屏幕 DPI 绘制，避免固定 600px 画布再次被浏览器缩放。
 function resizeCanvas(){
@@ -20,18 +20,19 @@ function resizeCanvas(){
 window.addEventListener('resize',resizeCanvas);
 async function loadAssets(){
  resizeCanvas();await cache.init();assetsReady=true;
- flowRenderer=new PetFlow();
- try{await flowRenderer.init((name,frame)=>cache.bitmap(name,frame));}catch{flowRenderer=null;}
  for(const name of cache.resident)await cache.ensure(name);
 }
 loadAssets().catch(loadError);
 function paint(p,alpha=1){
- const frame=p.blink>.35?1:p.frame,bitmap=cache.bitmap(p.atlas,frame);if(!bitmap)return;
- const img=flowRenderer?.render(PetMotion.flowPose(p))||bitmap;
+ const sprite=PetMotion.drawing(p,PetPoseAlignment.entries);
+ const bitmap=cache.bitmap(p.atlas,sprite.frame);if(!bitmap)return;
  const grid=canvas.width/600;
  const px=Math.round(300*grid)/grid+p.x,py=Math.round(560*grid)/grid+p.y;
  ctx.save();ctx.globalAlpha=alpha;ctx.translate(px,py);ctx.rotate(p.rotation);ctx.scale((p.flip?-1:1)*p.scaleX,p.scaleY);
- ctx.drawImage(img,-300,-560,600,600);ctx.restore();
+ ctx.translate(-300+sprite.x*600,-560+sprite.y*600);ctx.rotate(sprite.angle);
+ ctx.drawImage(bitmap,0,0,600,600);
+ paintedHit={atlas:p.atlas,frame:sprite.frame,inverse:ctx.getTransform().inverse()};
+ ctx.restore();
 }
 function draw(now){
  requestAnimationFrame(draw);
@@ -58,7 +59,7 @@ function draw(now){
  const dragging=state.action==='drag',follow=1-Math.exp(-12*dt);
  if(now-kineticsAt>140)kinetics={vx:0,vy:0};
  sway+=((dragging?-kinetics.vx/4000:0)-sway)*follow;
- stretch+=((dragging?.045+Math.abs(kinetics.vy)/16000:0)-stretch)*follow;
+ stretch+=((dragging?Math.min(.05,.02+Math.abs(kinetics.vy)/24000):0)-stretch)*follow;
  if(!reduced){pose.rotation+=sway;pose.scaleY+=stretch;pose.scaleX-=stretch*.5;}
  if(!reduced)pose=PetMotion.transition(transitionFrom,pose,now-transitionAt);
  // 窗口坐标只能是整数；在画布补上未满一像素的路程，使低速散步连续移动。
@@ -70,18 +71,15 @@ function draw(now){
  }
  bubble.classList.toggle('visible',Boolean(state.message)&&Date.now()<state.until);
 }
+function opaqueAt(x,y){
+ if(!paintedHit)return false;
+ const {a,b,c,d,e,f}=paintedHit.inverse;
+ return cache.hit(paintedHit.atlas,paintedHit.frame,(a*x+c*y+e)/600,(b*x+d*y+f)/600);
+}
 function updateHit(){
  if(!pointer||!assetsReady)return;
- const rect=canvas.getBoundingClientRect(),x=Math.floor((pointer.x-rect.left)/rect.width*600),y=Math.floor((pointer.y-rect.top)/rect.height*600);
- // 从预载 alpha 掩码做逆变换命中，不每帧回读正在绘制的 GPU Canvas。
- let opaque=false;
- if(lastPose){const p=lastPose,dx=x-300-p.x,dy=y-560-p.y,c=Math.cos(p.rotation),s=Math.sin(p.rotation);
-  let sx=(c*dx+s*dy)/((p.flip?-1:1)*p.scaleX)+300,sy=(-s*dx+c*dy)/p.scaleY+560;
-  const mapped=flowRenderer?.ready?flowRenderer.mapPoint(PetMotion.flowPose(p),sx/600,sy/600):null;if(mapped){sx=mapped.x*600;sy=mapped.y*600;}
-  if(sx>=0&&sx<600&&sy>=0&&sy<600){const hitFrame=p.blink>.35?1:(mapped?.frame??p.frame);
-   opaque=cache.hit(p.atlas,hitFrame,sx/600,sy/600);}
- }
- const hit=Boolean(down||opaque);
+ const rect=canvas.getBoundingClientRect();
+ const hit=Boolean(down||opaqueAt((pointer.x-rect.left)/rect.width*canvas.width,(pointer.y-rect.top)/rect.height*canvas.height));
  if(hit!==lastHit){lastHit=hit;api?.hit(hit);}
 }
 api?.onHitPoint(p=>{pointer={x:p.localX,y:p.localY};updateHit();});

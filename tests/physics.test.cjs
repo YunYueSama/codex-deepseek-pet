@@ -30,6 +30,7 @@ test('missing window falls to desktop floor with negative monitor coordinates',(
 });
 test('landing squashes then rebounds and dampens without moving foot anchor',()=>{
  const a=sample('land',0),b=sample('land',150),c=sample('land',800);
- assert.ok(a.scaleX>1.1&&a.scaleY<.9);assert.ok(b.scaleY>1);assert.ok(Math.abs(c.scaleY-1)<.015);
+ assert.ok(a.scaleX>1.02&&a.scaleX<=1.05&&a.scaleY>=.95&&a.scaleY<.98);
+ assert.ok(b.scaleY>1);assert.ok(Math.abs(c.scaleY-1)<.015);
  assert.equal(a.y,0);assert.equal(b.y,0);
 });

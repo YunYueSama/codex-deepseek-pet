@@ -15,7 +15,7 @@ async function profile(file){
 }
 test('runtime and Codex action sheets stay within the standard blue palette',async()=>{
  const reference=await profile(path.join(__dirname,'../design/character-standard.png'));
- const files=fs.readdirSync(atlasDir).filter(name=>name.endsWith('.png')&&name!=='motion-flow.png').sort();
+ const files=fs.readdirSync(atlasDir).filter(name=>name.endsWith('.png')).sort();
  for(const name of files){const actual=await profile(path.join(atlasDir,name));
   assert.ok(Math.abs(actual.hue-reference.hue)<=3,`${name} hue ${actual.hue.toFixed(1)}° vs standard ${reference.hue.toFixed(1)}°`);
   assert.ok(Math.abs(actual.saturation-reference.saturation)<=.04,`${name} saturation ${actual.saturation.toFixed(3)} vs standard ${reference.saturation.toFixed(3)}`);

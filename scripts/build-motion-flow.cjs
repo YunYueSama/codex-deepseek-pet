@@ -1,9 +1,13 @@
 'use strict';
 const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
-const root=path.join(__dirname,'..'),{clips,tracks}=require('../packages/core/motion.js');
+const root=path.join(__dirname,'..'),{clips,tracks,recoveryClip}=require('../packages/core/motion.js');
 fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
 const names=['think','dictionary','waiting','understood','recheck','right','wave','eat','hum','jump','land','sleep','wake','dance','sneak','meal-break','token-game','tail-sway','shift','settle','stretch','hungry','proud','protest','sad','surprise'];
 const inputs=names.map(k=>clips[k]).filter(c=>!tracks[c.atlas]);
+for(const id of ['dictionary','think','waiting']){
+ let at=0;
+ for(const ms of clips[id].times){inputs.push(recoveryClip(id,at));at+=ms;}
+}
 for(const [atlas,{anchors,slots}] of Object.entries(tracks)){
  const frames=anchors.map(i=>slots[i%slots.length]);
  inputs.push({atlas,frames,loop:false});

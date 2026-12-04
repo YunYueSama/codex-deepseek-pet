@@ -1,7 +1,7 @@
 'use strict';
 class AtlasCache {
- constructor(onRelease,onError){
-  this.release=onRelease;this.onError=onError;this.groups=new Map();this.pending=new Map();
+ constructor(onError){
+  this.onError=onError;this.groups=new Map();this.pending=new Map();
   this.failures=new Set();this.size=512;
   this.resident=new Set(['idle-front','inbetween-walk','motion-turn','inbetween-jump','dense-wave']);
  }
@@ -36,7 +36,7 @@ class AtlasCache {
  }
  drop(name){
   const group=this.groups.get(name);if(!group)return;
-  this.release(name);group.frames.forEach(frame=>frame.close());this.groups.delete(name);
+  group.frames.forEach(frame=>frame.close());this.groups.delete(name);
  }
  choose(pixels){
   this.size=pixels<=192?192:pixels<=256?256:512;

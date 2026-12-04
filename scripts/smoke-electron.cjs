@@ -62,7 +62,7 @@ child.on('exit', (code, signal) => {
     const size = readPngSize(capturePath);
     const receipt = JSON.parse(fs.readFileSync(capturePath + '.json', 'utf8'));
     if (!receipt.assetsReady || !receipt.idleReady || receipt.maskBytes < 512 || receipt.residentGroups > 10) throw new Error('Sprite preload did not complete.');
-    if (process.env.PET_SMOKE_REQUIRE_FLOW === '1' && !receipt.flowReady) throw new Error('Motion interpolation is unavailable.');
+    if (!receipt.alignmentReady) throw new Error('Motion interpolation is unavailable.');
     if (size.width < 200 || size.height < 250) {
       throw new Error(`Electron smoke capture is unexpectedly small: ${size.width}x${size.height}.`);
     }

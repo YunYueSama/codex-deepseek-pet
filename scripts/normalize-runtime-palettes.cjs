@@ -5,9 +5,9 @@ const {normalizeFrames}=require('./story-palette.cjs');
 const root=path.join(__dirname,'..'),atlasDir=path.join(root,'assets/whale');
 const reference=path.join(root,'design/character-standard.png');
 async function main(){
-  // 待机与所有动作都使用同一角色蓝色；运动场图是灰度数据，不参加调色。
+  // 待机与所有动作都使用同一角色蓝色。
   const files=process.argv.includes('--portrait-only')?['portrait.png']:
-    fs.readdirSync(atlasDir).filter(name=>name.endsWith('.png')&&name!=='motion-flow.png').sort();
+    fs.readdirSync(atlasDir).filter(name=>name.endsWith('.png')).sort();
   const normalized=await normalizeFrames(files.map(name=>path.join(atlasDir,name)),reference,{perImage:true});
   for(let i=0;i<files.length;i++){
     const target=path.join(atlasDir,files[i]),temporary=`${target}.${process.pid}.tmp`;

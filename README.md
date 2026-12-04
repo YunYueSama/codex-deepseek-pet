@@ -2,18 +2,18 @@
 
 <img src="build/icon.png" width="150" alt="蓝色大肥鱼桌宠">
 
-# 蓝色大肥鱼桌宠 V2.0.1
+# 蓝色大肥鱼桌宠 V2.0.2
 
-**DeepSeek-Pet V2.0.1**
+**DeepSeek-Pet V2.0.2**
 
 「这是补充算力，怎么能叫贪吃！」
 
 一只聪明、嘴硬、贪吃的蓝色鲸鱼娘。  
 你写代码，她翻翻小词典；你等测试，她已经开始惦记下一顿了。
 
-[下载 V2.0.1](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.1) · [看看她的动作](#她会做些什么) · [反馈与点子](https://github.com/YunYueSama/codex-deepseek-pet/issues)
+[下载 V2.0.2](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.2) · [看看她的动作](#她会做些什么) · [反馈与点子](https://github.com/YunYueSama/codex-deepseek-pet/issues)
 
-<img src="docs/v4-transitions.webp" width="280" alt="大肥鱼的实际桌面动画，包含转身、散步、哼歌、吃饭与蜷睡">
+<img src="docs/desktop-actions.webp" width="280" alt="大肥鱼的实际桌面动画，包含转身、散步、哼歌、吃饭与蜷睡">
 
 Windows 10 / 11 x64 · 离线互动 · 自定义 AI 聊天 · Codex 外观包
 
@@ -21,7 +21,7 @@ Windows 10 / 11 x64 · 离线互动 · 自定义 AI 聊天 · Codex 外观包
 
 ## 先把她带回家
 
-去 [Releases](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.1)，下载 **DeepSeek-Pet-V2.0.1.exe**，双击就能运行。也可以选 **DeepSeek-Pet-V2.0.1-Setup.exe** 安装并创建快捷方式。
+去 [Releases](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.2)，下载 **DeepSeek-Pet-V2.0.2.exe**，双击就能运行。也可以选 **DeepSeek-Pet-V2.0.2-Setup.exe** 安装并创建快捷方式。
 
 升级前，从托盘退出正在运行的旧版。桌宠运行无需安装 Node.js。当前 Windows 包未使用商业代码签名证书。
 
@@ -97,7 +97,7 @@ Windows 10 / 11 x64 · 离线互动 · 自定义 AI 聊天 · Codex 外观包
 - 基础互动可以离线使用。应用类别和窗口位置在本机判断。
 - 分享画面默认关闭，预览后由你确认发送。模型能否看图取决于所配置的服务。
 - 本机对话记录可以清空，关闭保存后会删除已存记录。
-- 动画采用整身原画和补间。V2.0.1 本机无录屏短测中，含转身的步行与进食均约 60 FPS，95% 的绘制间隔分别在 17.4 毫秒和 17.6 毫秒以内。实际表现会随设备与系统缩放变化。
+- 动画采用整身原画和补间。桌面以 60 FPS 为绘制目标。页首动图以约 30 FPS 采样，使用与桌面相同的动作时长。
 
 如果遇到穿窗、抖动或动作突兀，请在 [Issues](https://github.com/YunYueSama/codex-deepseek-pet/issues) 留下版本、系统缩放比例、操作步骤和截图。也欢迎分享你想看到的动作和台词。
 
@@ -108,7 +108,7 @@ npm.cmd ci
 npm.cmd start
 ```
 
-构建、测试、宿主接入与素材流程见 [开发指南](docs/开发指南.md)。历史发布统一列为 V1.0–V1.3，V2.0.1 是动作修复版，各历史发布页保留原编号说明。
+构建、测试、宿主接入与素材流程见 [开发指南](docs/开发指南.md)。历史发布统一列为 V1.0–V1.3，V2.0.2 是动作修复版，各历史发布页保留原编号说明。
 
 ## 使用与分享
 

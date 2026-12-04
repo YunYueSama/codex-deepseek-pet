@@ -36,7 +36,7 @@ async function build(){
     if(atlas==='work-think'){ids.add(6);ids.add(7);}
     if(atlas==='work-feedback')ids.add(3);
     if(atlas==='idle-front')ids.add(1);
-    if(atlas==='motion-turn')for(const slot of tracks[atlas].slots)ids.add(slot);
+    if(atlas==='motion-turn'||atlas==='motion-turn-left')for(const slot of tracks[atlas].slots)ids.add(slot);
     const track=tracks[atlas];
     if(track)for(const index of track.anchors)ids.add(track.slots[index % track.slots.length]);
     const frames=[...ids].sort((a,b)=>a-b);

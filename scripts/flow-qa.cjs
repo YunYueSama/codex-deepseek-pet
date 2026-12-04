@@ -7,7 +7,7 @@ else{
  app.whenReady().then(async()=>{try{
   let pet;for(let i=0;i<200;i++){pet=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('index.html'));if(pet&&await pet.webContents.executeJavaScript('assetsReady'))break;await new Promise(r=>setTimeout(r,100));}
   await pet.webContents.executeJavaScript("cache.ensure('inbetween-walk')");
-  const state=await pet.webContents.executeJavaScript('({ready:flowRenderer?.ready,textures:flowRenderer?.textures.size,fields:Object.keys(PetFlowData.entries).length})');assert.equal(state.ready,true);console.log(state);
+  const state=await pet.webContents.executeJavaScript('({ready:assetsReady,alignments:Object.keys(PetPoseAlignment.entries).length})');assert.equal(state.ready,true);console.log(state);
   const parts=[];for(const [row,start]of [600,780,1500].entries())for(const [col,progress]of [0,.25,.49,.51,.75,.999].entries()){
    const data=await pet.webContents.executeJavaScript(`(()=>{const p=PetMotion.sample('right',${start+progress*60});p.scaleY=1;p.y=0;ctx.clearRect(0,0,600,600);paint(p);return canvas.toDataURL();})()`);
    parts.push({input:await sharp(Buffer.from(data.split(',')[1],'base64')).resize(300,300).png().toBuffer(),left:col*300,top:row*300});
@@ -16,7 +16,8 @@ else{
   const continuity=await pet.webContents.executeJavaScript(`(()=>{
    const result={};for(const smooth of [false,true]){let previous=null;const changes=[];
     for(let i=0;i<116;i++){
-     const p=PetMotion.sample('right',600+i*1000/60);p.scaleX=p.scaleY=1;p.y=0;if(!smooth)p.frameMix=0;
+     const p=PetMotion.sample('right',600+i*1000/60);p.scaleX=p.scaleY=1;p.y=0;
+     if(!smooth){const q=PetMotion.flowPose(p);p.frame=q.frameMix>=.5?q.nextFrame:q.frame;delete p.nextFrame;delete p.frameMix;}
      ctx.clearRect(0,0,600,600);paint(p);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
      if(previous){let difference=0;for(let k=0;k<pixels.length;k+=4)for(let c=0;c<3;c++)difference+=Math.abs(pixels[k+c]*pixels[k+3]/255-previous[k+c]*previous[k+3]/255);changes.push(difference/(pixels.length/4*3));}previous=pixels;
     }
@@ -30,13 +31,39 @@ else{
     const p=PetMotion.sample(action,at);p.scaleX=p.scaleY=1;p.y=0;ctx.clearRect(0,0,600,600);paint(p);
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
     for(let y=0;y<canvas.height;y+=3)for(let x=0;x<canvas.width;x+=3){const alpha=pixels[(y*canvas.width+x)*4+3];if(alpha>5&&alpha<240)continue;
-     const u=(x+.5)/canvas.width,v=(y+.5)/canvas.height,m=flowRenderer.mapPoint(p,p.flip?1-u:u,v);let predicted=false;
-     predicted=cache.hit(p.atlas,m.frame,m.x,m.y);
+     const predicted=opaqueAt(x+.5,y+.5);
      checked++;if(predicted!==(alpha>=240))mismatched++;
     }
    }return {checked,mismatched,ratio:mismatched/checked};
   })()`);
   assert.ok(hit.ratio<.02,'deformed silhouette and pointer hit mask must agree away from antialiasing edges');
-  fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({...state,continuity,hit},null,2));console.log({continuity:Object.fromEntries(Object.entries(continuity).map(([name,v])=>[name,{held:v.held,p95:v.p95,max:v.max}])),hit});
+  const integrity=await pet.webContents.executeJavaScript(`(async()=>{
+   const reference=document.createElement('canvas');reference.width=canvas.width;reference.height=canvas.height;
+   const ref=reference.getContext('2d',{willReadFrequently:true});ref.imageSmoothingQuality=ctx.imageSmoothingQuality;
+   let samples=0,maxStretch=0,mismatches=0;
+   for(const id of ['right','left','stop-right','stop-left','hum','meal-break','eat','token-game','dictionary','waiting','think','understood','curl','wake']){
+    const clip=PetMotion.clips[id],ms=clip.times.reduce((a,b)=>a+b,0)+(['left','right'].includes(id)?600:0);
+    for(let t=0;t<ms;t+=87){
+     const p=PetMotion.sample(id,t);await cache.ensure(p.atlas);
+     ctx.clearRect(0,0,600,600);paint(p);
+     const transform=paintedHit.inverse.inverse(),s=canvas.width/600;
+     maxStretch=Math.max(maxStretch,Math.abs(Math.hypot(transform.a,transform.b)/s-1),Math.abs(Math.hypot(transform.c,transform.d)/s-1));
+     ref.resetTransform();ref.clearRect(0,0,reference.width,reference.height);
+     ref.setTransform(transform);
+     ref.drawImage(cache.bitmap(p.atlas,paintedHit.frame),0,0,600,600);
+     const actual=ctx.getImageData(0,0,canvas.width,canvas.height).data,expected=ref.getImageData(0,0,canvas.width,canvas.height).data;
+     let bad=0;
+     for(let i=0;i<actual.length;i+=4){
+      if(Math.abs(actual[i+3]-expected[i+3])>8||Math.abs(actual[i]*actual[i+3]-expected[i]*expected[i+3])>8*255)bad++;
+     }
+     if(bad>canvas.width*canvas.height*.001)mismatches++;
+     samples++;
+    }
+   }
+   return {samples,maxStretch,mismatches};
+  })()`);
+  assert.ok(integrity.maxStretch<.00001,'showcase poses retain their original dimensions');
+  assert.equal(integrity.mismatches,0,'rendered ink must match a rigid copy of the original drawing');
+  fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({...state,continuity,hit,integrity},null,2));console.log({continuity:Object.fromEntries(Object.entries(continuity).map(([name,v])=>[name,{held:v.held,p95:v.p95,max:v.max}])),hit,integrity});
  }catch(e){console.error(e);process.exitCode=1;}finally{app.once('will-quit',()=>app.exit(process.exitCode||0));app.quit();}});
 }

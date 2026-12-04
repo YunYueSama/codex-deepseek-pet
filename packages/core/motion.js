@@ -3,7 +3,7 @@
  'use strict';
  const seq=(start,count=8)=>Array.from({length:count},(_,i)=>start+i);
  const clip=(atlas,frames,ms,loop=false,hold=false)=>({atlas,frames,times:Array.isArray(ms)?ms:frames.map(()=>ms),loop,hold});
- const flowAtlases=new Set(['motion-turn','inbetween-walk','dense-wave','dense-eat','story-hum','inbetween-jump','inbetween-sleep','dense-dance','dense-sneak','dense-idle','story-meal','story-token','story-tail','actions','expressions','work-think','work-feedback']);
+ const flowAtlases=new Set(['motion-turn-left','motion-turn','inbetween-walk','dense-wave','dense-eat','story-hum','inbetween-jump','inbetween-sleep','dense-dance','dense-sneak','dense-idle','story-meal','story-token','story-tail','actions','expressions','work-think','work-feedback']);
  const clips={
   drag:clip('inbetween-jump',[13],100,false,true),fall:clip('inbetween-jump',[19],100,false,true),land:clip('motion-extra',[13,14,15],[100,180,720]),
   idle:clip('idle-front',[0],1000,true),
@@ -11,7 +11,8 @@
   settle:clip('motion-idle',[4,5,6,7,0],[200,300,400,300,200]),
   breathe:clip('motion-idle',[8,9,14,15],[350,350,350,350]),
   right:clip('motion-walk',seq(0,32),45,true),left:clip('motion-walk',seq(0,32),45,true),
-  'stop-right':clip('motion-turn',[6,5,4,3,2,1,0],60),'stop-left':clip('motion-turn',[6,5,4,3,2,1,0],60),
+  'stop-right':clip('motion-turn',seq(0,9).reverse(),[48,48,48,48,48,48,48,42,42]),
+  'stop-left':clip('motion-turn-left',seq(0,9).reverse(),[48,48,48,48,48,48,48,42,42]),
   wake:clip('motion-extra',seq(48,16).reverse(),100),
   eat:clip('motion-basic',seq(16,16),100),
   wave:clip('motion-basic',seq(32,16),80),
@@ -85,9 +86,9 @@
  clips['tail-sway']=timeline('story-tail',[
   ['out',odds(0,8),70],['return',odds(8,8),80]]);
  clips.think=clip('work-think',[0,1,2,3,4,5],[100,110,140,300,95,220],false,true);
- clips.dictionary=clip('work-feedback',[0,1,2],[140,160,240],false,true);
- clips.waiting=clip('work-feedback',[4,5,6,7],[210,240,380,220],false,true);
- clips.understood=clip('work-feedback',[8,9,10,11],[130,180,380,180]);
+ clips.dictionary=clip('work-feedback',[12,0,1,2],[80,140,160,240],false,true);
+ clips.waiting=clip('work-feedback',[12,4,5,6,7],[90,210,240,380,220],false,true);
+ clips.understood=clip('work-feedback',[12,8,9,10,11,12],[90,130,180,380,180,100]);
  clips.recheck=clip('work-feedback',[8,9,8],[180,280,260],false,true);
  // 按前后姿势补绘并筛选的中间帧；均分原停留时间，保留阶段与物理事件边界。
  const additions={walk:[[16,5,33],[30,0,41]],jump:[[3,5,34],[5,7,35],[7,9,36],[25,27,45],[27,29,46],[29,31,47]],sleep:[[7,9,35],[11,13,37],[13,17,38],[17,19,39]]};
@@ -127,9 +128,9 @@
  }
  function recoveryClip(action,elapsed){
   const c=clips[action];if(!c)return null;
-  if(['dictionary','think'].includes(action)){
+  if(['dictionary','think','waiting'].includes(action)){
    const pose=sample(action,elapsed);if(pose.atlas!==c.atlas)return null;
-   const ending=action==='dictionary'?[3,0]:[6,7];
+   const ending=action==='dictionary'?[3,0,12]:action==='think'?[6,7,0]:[5,4,12];
    return clip(c.atlas,[pose.frame,...ending.filter(f=>f!==pose.frame)],110);
   }
   if(!['hum','meal-break','token-game','eat','sneak','satisfied'].includes(action))return null;
@@ -145,7 +146,7 @@
   const walking=['left','right'].includes(action);
   if(walking&&!reduced&&elapsed<600){
    const step=Math.max(0,elapsed)/18.75,index=Math.floor(step),slots=tracks['motion-turn'].slots;
-   return {...sample('idle',0,true),atlas:'motion-turn',columns:4,frame:slots[index],nextFrame:slots[index+1],frameMix:step-index,flip:action==='left',walking:false,blink:0};
+   return {...sample('idle',0,true),atlas:action==='left'?'motion-turn-left':'motion-turn',columns:4,frame:slots[index],nextFrame:slots[index+1],frameMix:step-index,flip:false,walking:false,blink:0};
   }
   if(walking&&!reduced)elapsed=Math.max(0,elapsed-600);
   const c=(action==='story-recover'&&recovery)||clips[action]||clips.idle;const duration=c.times.reduce((a,b)=>a+b,0);
@@ -163,16 +164,15 @@
   const phase=elapsed/1000;
   // 逐帧肢体是主要运动；小幅呼吸和重心曲线提供帧间连续性，脚底保持锚定。
   // 静止待机保持原尺寸，避免每帧微缩放使细线在相邻像素间变软；呼吸仍有专用动作。
-  const breathing=reduced||action==='idle'?0:Math.sin(phase*Math.PI*2/(action==='sleep'?3.4:2.8));
   const spring=reduced?0:Math.exp(-phase*5)*Math.cos(phase*22);
-  const squash=action==='land'?.18*spring:0;
+  const squash=action==='land'?.045*spring:0;
   const air=clips.jump.stages.find(s=>s.name==='airborne');
   const jumpPhase=Math.max(0,Math.min(1,(elapsed-air.start)/(air.end-air.start)));
   const microDuration=duration;
   const micro=!reduced&&['shift','settle','breathe'].includes(action)?Math.sin(Math.PI*Math.min(1,Math.max(0,elapsed/microDuration)))**2:0;
-  return {atlas,frame,...flow,columns:atlas==='idle-front'?2:['motion-basic','motion-extra'].includes(atlas)?8:4,flip:action==='left'||(action==='stop-left'&&frame>0),walking,blink:!reduced&&atlas==='idle-front'?blinkAt(elapsed):0,
+  return {atlas,frame,...flow,columns:atlas==='idle-front'?2:['motion-basic','motion-extra'].includes(atlas)?8:4,flip:action==='left',walking,blink:!reduced&&atlas==='idle-front'?blinkAt(elapsed):0,
    x:0,y:reduced?0:action==='jump'?(jumpPhase>0&&jumpPhase<1?-Math.sin(jumpPhase*Math.PI)*42:0):walking?-Math.abs(Math.sin(elapsed/duration*Math.PI*2))*1.5:0,
-   scaleX:1+squash+(action==='breathe'?-.008*micro:0),scaleY:1+breathing*.0025-squash+(action==='breathe'?.016:action==='settle'?-.014:0)*micro,
+   scaleX:1+squash+(action==='breathe'?-.008*micro:0),scaleY:1-squash+(action==='breathe'?.016:action==='settle'?-.014:0)*micro,
    rotation:action==='shift'?Math.sin(phase*Math.PI*2/3.2)*micro*.018:0,index,duration};
  }
  // 只衔接重心、倾角和形变；原画保持单层实像，避免交叉淡化造成双轮廓。
@@ -190,7 +190,7 @@
   }
   return [...names];
  }
- // The CPU fallback can use baked frames. GPU interpolation always reads original
+ // Exports can use baked frames. The desktop always reads original
  // drawings, even halfway between two fallback slots or when playing backwards.
  function track(slots,count,loop=false){
   const end=loop?slots.length:slots.length-1,segments=loop?count:count-1;
@@ -198,14 +198,15 @@
   return {slots,anchors,loop};
  }
  const tracks={};
- for(const [atlas,count] of Object.entries({'dense-wave':5,'dense-eat':8,'dense-sneak':4,'dense-dance':5,'dense-idle':4,'story-hum':7,'story-tail':4,'story-meal':5,'story-token':5})){
+ for(const [atlas,count] of Object.entries({'dense-wave':5,'dense-eat':8,'dense-sneak':4,'dense-dance':5,'dense-idle':4,'story-hum':7,'story-tail':4,'story-meal':14,'story-token':7})){
   tracks[atlas]=track(seq(0,32),count);
  }
  tracks['inbetween-walk']=track(clips.right.frames,8,true);
  const turnSlots=seq(0,33).map(i=>i%4===0?i/4:9+Math.floor(i/4)*3+i%4-1);
  tracks['motion-turn']=track(turnSlots,9);
+ tracks['motion-turn-left']=tracks['motion-turn'];
  tracks['inbetween-jump']=track(clips.jump.frames,8);
- tracks['inbetween-sleep']=track(clips.sleep.frames,8);
+ tracks['inbetween-sleep']=track(clips.sleep.frames,12);
  function flowPose(p){
   const track=tracks[p.atlas];
   if(!track||p.nextFrame===undefined)return p;
@@ -219,5 +220,17 @@
   const start=anchors[k-1],stop=anchors[k];
   return {...p,frame:slots[start],nextFrame:slots[stop%slots.length],frameMix:(position-start)/(stop-start)};
  }
- return {clips,sample,blinkAt,transition,recoveryClip,atlasNames,tracks,flowPose};
+ // Rotation and translation in normalized cell coordinates. Both endpoints
+ // meet in the same coordinate system when the displayed drawing changes.
+ function drawing(p,alignments){
+  const q=flowPose(p);
+  const pair=alignments[q.atlas+':'+q.frame+':'+q.nextFrame];
+  if(!pair)return {frame:p.blink>.35?1:p.frame,x:0,y:0,angle:0};
+  const [dx,dy,turn]=pair,t=q.frameMix,later=t>=.5?1:0;
+  const angle=(t-later)*turn,c=Math.cos(angle),s=Math.sin(angle);
+  const x=.5+later*dx,y=.5+later*dy;
+  return {frame:later?q.nextFrame:q.frame,angle,
+   x:.5+t*dx-(c*x-s*y),y:.5+t*dy-(s*x+c*y)};
+ }
+ return {clips,sample,blinkAt,transition,recoveryClip,atlasNames,tracks,flowPose,drawing};
 });

@@ -25,7 +25,7 @@ test('walk completes one continuous cycle without grouped pose holds',()=>{
  const c=clips.right;let elapsed=600;const frames=[];
  for(const time of c.times){frames.push(sample('right',elapsed+1).frame);elapsed+=time;}
  assert.equal(new Set(frames).size,c.frames.length);assert.equal(sample('right',elapsed).frame,c.frames[0]);
- assert.ok(Math.max(...c.times)<=110);assert.equal(sample('left',95).flip,true);
+ assert.ok(Math.max(...c.times)<=110);assert.equal(sample('left',695).flip,true);
 });
 test('walk keeps the head-to-foot silhouette and floor anchor stable across its loop',async()=>{
  const {data,info}=await sharp(path.join(__dirname,'../assets/whale/inbetween-walk.png')).ensureAlpha().raw().toBuffer({resolveWithObject:true});
@@ -41,9 +41,9 @@ test('walk keeps the head-to-foot silhouette and floor anchor stable across its 
 
 test('walking turns the whole body before stepping and stops toward the front',()=>{
  for(const action of ['left','right']){
-  for(let frame=0;frame<8;frame++){const p=sample(action,frame*75);assert.equal(p.atlas,'motion-turn');assert.equal(p.walking,false);assert.equal(p.frame,frame);}
+  for(let frame=0;frame<8;frame++){const p=sample(action,frame*75);assert.equal(p.atlas,action==='left'?'motion-turn-left':'motion-turn');assert.equal(p.walking,false);assert.equal(p.frame,frame);}
   assert.equal(sample(action,600).atlas,'inbetween-walk');
-  assert.equal(sample('stop-'+action,0).frame,6);assert.equal(sample('stop-'+action,380).frame,0);
+  assert.equal(sample('stop-'+action,0).frame,8);assert.equal(sample('stop-'+action,380).frame,0);
   assert.equal(sample('stop-'+action,450).atlas,'idle-front');
  }
 });
