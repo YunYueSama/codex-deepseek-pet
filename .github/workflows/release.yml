@@ -20,6 +20,11 @@ jobs:
       - run: npm test
       - name: Build Windows packages
         run: npx electron-builder --win nsis portable --publish never
+      - name: Check packaged animation before upload
+        shell: pwsh
+        run: |
+          $env:PET_SMOKE_EXE = (Resolve-Path 'artifacts/win-unpacked/DeepSeek-Pet.exe').Path
+          npm run test:electron
       - name: Publish release
         shell: pwsh
         env:

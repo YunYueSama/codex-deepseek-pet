@@ -2,16 +2,16 @@
 
 <img src="build/icon.png" width="150" alt="蓝色大肥鱼桌宠">
 
-# 蓝色大肥鱼桌宠 V2.0.3
+# 蓝色大肥鱼桌宠 V2.0.4
 
-**DeepSeek-Pet V2.0.3**
+**DeepSeek-Pet V2.0.4**
 
 「这是补充算力，怎么能叫贪吃！」
 
 一只聪明、嘴硬、贪吃的蓝色鲸鱼娘。  
 你写代码，她翻翻小词典；你等测试，她已经开始惦记下一顿了。
 
-[下载 V2.0.3](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.3) · [看看她的动作](#她会做些什么) · [反馈与点子](https://github.com/YunYueSama/codex-deepseek-pet/issues)
+[下载 V2.0.4](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.4) · [看看她的动作](#她会做些什么) · [反馈与点子](https://github.com/YunYueSama/codex-deepseek-pet/issues)
 
 <img src="docs/desktop-actions.webp?v=2.0.3" width="280" alt="大肥鱼的实际桌面动画，包含转身、散步、哼歌、吃饭与蜷睡">
 
@@ -21,7 +21,7 @@ Windows 10 / 11 x64 · 离线互动 · 自定义 AI 聊天 · Codex 外观包
 
 ## 先把她带回家
 
-去 [Releases](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.3)，下载 **DeepSeek-Pet-V2.0.3.exe**，双击就能运行。也可以选 **DeepSeek-Pet-V2.0.3-Setup.exe** 安装并创建快捷方式。
+去 [Releases](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.4)，下载 **DeepSeek-Pet-V2.0.4.exe**，双击就能运行。也可以选 **DeepSeek-Pet-V2.0.4-Setup.exe** 安装并创建快捷方式。
 
 升级前，从托盘退出正在运行的旧版。桌宠运行无需安装 Node.js。当前 Windows 包未使用商业代码签名证书。
 
@@ -108,7 +108,7 @@ npm.cmd ci
 npm.cmd start
 ```
 
-构建、测试、宿主接入与素材流程见 [开发指南](docs/开发指南.md)。历史发布统一列为 V1.0–V1.3，V2.0.3 是动作修复版，各历史发布页保留原编号说明。
+构建、测试、宿主接入与素材流程见 [开发指南](docs/开发指南.md)。历史发布统一列为 V1.0–V1.3，V2.0.4 是动作修复版，各历史发布页保留原编号说明。
 
 ## 使用与分享
 

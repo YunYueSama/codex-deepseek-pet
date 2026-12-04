@@ -79,7 +79,7 @@ function syncMonitor() {
 }
 function openPanel() {
   if (!panel || panel.isDestroyed()) {
-    panel = new BrowserWindow({ width: 930, height: 740, minWidth: 720, minHeight: 620, title: '蓝色大肥鱼桌宠 V2.0.3',
+    panel = new BrowserWindow({ width: 930, height: 740, minWidth: 720, minHeight: 620, title: '蓝色大肥鱼桌宠 V2.0.4',
       backgroundColor: '#f7f8fc', autoHideMenuBar: true, show: false, webPreferences: bridgeOptions() });
     configureWindow(panel); panel.loadFile(path.join(root, 'apps/desktop/src/renderer/companion.html'));
     panel.once('ready-to-show', () => panel?.show());
@@ -91,7 +91,7 @@ function openPanel() {
 }
 function rebuildMenu() {
   tray?.setContextMenu(Menu.buildFromTemplate([
-    { label: '蓝色大肥鱼桌宠 V2.0.3', enabled: false }, { label: '聊天与陪伴', click: openPanel },
+    { label: '蓝色大肥鱼桌宠 V2.0.4', enabled: false }, { label: '聊天与陪伴', click: openPanel },
     { label: '喂一口 token', click: () => brain.interact('feed') },
     { label: '一起专注 25 分钟', click: () => brain.setMode('focus', 25) },
     { label: '安静陪伴', type: 'checkbox', checked: brain.mode === 'quiet', click: () => brain.setMode(brain.mode === 'quiet' ? 'company' : 'quiet') },
@@ -183,7 +183,21 @@ function registerIpc() {
     if (e.sender === pet.webContents && arg('capture')) setTimeout(async () => {
       try {
         // 截图测试等待素材解码完成，避免把空白窗口当作启动成功。
-        const receipt = await pet.webContents.executeJavaScript(`new Promise((resolve,reject)=>{const until=Date.now()+15000;function check(){if(assetsReady&&cache.bitmap('inbetween-walk',0))requestAnimationFrame(()=>requestAnimationFrame(()=>resolve({assetsReady,alignmentReady:!!PetPoseAlignment.entries['inbetween-walk:0:4'],residentGroups:cache.groups.size,idleReady:!!cache.bitmap('idle-front',0),maskBytes:cache.mask.length})));else if(Date.now()>until)reject(new Error('Asset readiness timed out'));else setTimeout(check,50);}check();})`);
+        const receipt = await pet.webContents.executeJavaScript(`new Promise((resolve,reject)=>{
+          const until=Date.now()+15000;
+          function check(){
+            const step=PetMotion.flowPose(PetMotion.sample('right',600));
+            if(assetsReady&&cache.bitmap(step.atlas,step.frame)&&cache.bitmap(step.atlas,step.nextFrame)){
+              const pair=[step.atlas,step.frame,step.nextFrame].join(':');
+              requestAnimationFrame(()=>requestAnimationFrame(()=>resolve({
+                assetsReady,alignmentReady:!!PetPoseAlignment.entries[pair],
+                residentGroups:cache.groups.size,idleReady:!!cache.bitmap('idle-front',0),maskBytes:cache.mask.length
+              })));
+            }else if(Date.now()>until)reject(new Error('Asset readiness timed out'));
+            else setTimeout(check,50);
+          }
+          check();
+        })`);
         fs.mkdirSync(path.dirname(arg('capture')), { recursive: true });
         fs.writeFileSync(arg('capture'), (await pet.webContents.capturePage()).toPNG());
         fs.writeFileSync(arg('capture') + '.json', JSON.stringify(receipt));
@@ -348,7 +362,7 @@ else {
     pet.on('close', e => { if (!quitting) { e.preventDefault(); pet.hide(); rebuildMenu(); } });
     pet.webContents.on('render-process-gone', () => { drag = null; pet.reload(); });
     tray = new Tray(nativeImage.createFromPath(path.join(root, 'build/icon.png')).resize({ width: 24, height: 24 }));
-    tray.setToolTip('蓝色大肥鱼桌宠 V2.0.3'); tray.on('click', openPanel); rebuildMenu();
+    tray.setToolTip('蓝色大肥鱼桌宠 V2.0.4'); tray.on('click', openPanel); rebuildMenu();
     if (!testMode && !globalShortcut.register('CommandOrControl+Alt+P', toggleThrough)) notify('穿透快捷键已被占用，可从托盘恢复。');
     for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => { stopWalk(); pet.setBounds(safeBounds(pet.getBounds())); savePosition(); });
     const suspend = () => { locked = true; controller?.abort(); capture = null; drag = null; };
