@@ -60,7 +60,7 @@ jobs:
             if ($LASTEXITCODE) { throw 'Upload failed' }
             gh release edit $tag --draft=false --prerelease=false --latest --title "蓝色大肥鱼桌宠 $tag / DeepSeek-Pet $tag"
           } else {
-            gh release create $tag @assets artifacts/SHA256SUMS.txt --target main --title "蓝色大肥鱼桌宠 $tag / DeepSeek-Pet $tag" --notes-file "docs/release-$tag.md" --latest
+            gh release create $tag @assets artifacts/SHA256SUMS.txt --target main --title "蓝色大肥鱼桌宠 $tag / DeepSeek-Pet $tag" --generate-notes --latest
           }
           if ($LASTEXITCODE) { throw 'Release failed' }
 

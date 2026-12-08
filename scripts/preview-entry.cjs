@@ -28,6 +28,7 @@ app.whenReady().then(async()=>{
   add('right',600+duration(motion.clips.right));add('stop-right');add('idle',220);
   for(const id of ['hum','meal-break','eat','token-game','dictionary','waiting','think','understood'])add(id);
   add('curl',duration(motion.clips.curl)+450);add('wake');add('idle',450);
+  require('node:fs').mkdirSync(path.join(__dirname,'../docs'),{recursive:true});
   const animation=[],delays=[];
   for(const {action,ms,recovery} of segments){
    const count=Math.ceil(ms*30/1000);
@@ -35,6 +36,10 @@ app.whenReady().then(async()=>{
     const t=Math.round(n*ms/count);
     delays.push(Math.round((n+1)*ms/count)-t);
     animation.push(await sharp(await capture(action,t,recovery)).resize(280,280).flatten({background:'#edf1f8'}).ensureAlpha().raw().toBuffer());
+   }
+   if(action==='stop-right'){
+    const sheet={width:280,height:280*animation.length,channels:4,pageHeight:280};
+    await sharp(Buffer.concat(animation),{raw:sheet}).webp({quality:90,smartSubsample:true,loop:0,delay:delays}).toFile(path.join(__dirname,'../design/walk-preview.webp'));
    }
   }
   const hero=path.join(__dirname,'../docs/desktop-actions.webp');

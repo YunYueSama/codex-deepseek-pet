@@ -12,9 +12,7 @@ tmp/
 !.env.example
 .DS_Store
 Thumbs.db
-docs/qa-*.png
-docs/size-settings-preview.png
-docs/visual-walk-contact.png
+/docs/
 
 # Local editor settings
 .idea/

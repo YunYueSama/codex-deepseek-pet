@@ -5,6 +5,7 @@ const nativeMain=require('../apps/desktop/src/main/main.cjs');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(fn){for(let i=0;i<120;i++){const value=await fn();if(value)return value;await sleep(100);}throw new Error('UI condition timed out');}
 app.whenReady().then(async()=>{
+ fs.mkdirSync(path.join(__dirname,'../docs'),{recursive:true});
  const server=http.createServer((req,res)=>{let text='';req.on('data',c=>text+=c);req.on('end',()=>{
   const body=JSON.parse(text);assert.equal(body.model,'mock-whale');assert.equal(body.stream,true);
   res.setHeader('Content-Type','text/event-stream');res.write(`data: ${JSON.stringify({choices:[{delta:{content:'我在这里，'}}]})}\n\n`);

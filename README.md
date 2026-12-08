@@ -13,7 +13,7 @@
 
 [下载 V2.0.4](https://github.com/YunYueSama/codex-deepseek-pet/releases/tag/V2.0.4) · [看看她的动作](#她会做些什么) · [反馈与点子](https://github.com/YunYueSama/codex-deepseek-pet/issues)
 
-<img src="docs/desktop-actions.webp?v=2.0.3" width="280" alt="大肥鱼的实际桌面动画，包含转身、散步、哼歌、吃饭与蜷睡">
+<img src="design/walk-preview.webp" width="280" alt="大肥鱼转身、迈步、收步回到正面">
 
 Windows 10 / 11 x64 · 离线互动 · 自定义 AI 聊天 · Codex 外观包
 
@@ -47,13 +47,6 @@ Windows 10 / 11 x64 · 离线互动 · 自定义 AI 聊天 · Codex 外观包
 
 **陪你忙正事。** 可以开一个专注计时，也可以切到安静陪伴。接入本机宿主事件后，她会随真实的思考、工具调用、测试与任务结果做出反应。失败时收起道具认真核对，任务通过后才会偷偷得意。
 
-<details>
-<summary>展开看看整套动作与表情</summary>
-
-<img src="docs/v4-actions.png" width="1000" alt="待机、走路、跳跃、睡觉、进食、哼歌、摆尾与工作反馈的实际画布对照">
-
-</details>
-
 ## 聊聊天
 
 在「习惯与设置」中填写服务地址、模型名和你自己的密钥，支持 DeepSeek 及兼容 OpenAI Chat Completions 的服务。
@@ -67,11 +60,9 @@ Windows 10 / 11 x64 · 离线互动 · 自定义 AI 聊天 · Codex 外观包
 
 聊天记录默认退出清空。你也可以选择在本机保留最近 20 条消息，并另行开启“相处笔记”，每十轮请所配置的模型整理一次简短偏好。聊天和笔记整理使用你自己的模型服务额度。
 
-<img src="docs/preview-v2.png" width="920" alt="桌宠陪伴面板，包含聊天、喂食、专注与设置">
-
 ## 让她跟着你的工具一起工作
 
-独立桌宠提供本机 HTTP / SSE 事件接口，也附带 MCP 接入程序。编辑器或 Agent 发来真实任务状态后，她就能拿出小词典、托腮想题、等待测试，或对结果作出反馈。接入方法在 [开发指南](docs/开发指南.md)。
+独立桌宠提供本机 HTTP / SSE 事件接口，也附带 MCP 接入程序。编辑器或 Agent 发来真实任务状态后，她就能拿出小词典、托腮想题、等待测试，或对结果作出反馈。
 
 也可以在设置里导出 **Codex 宠物外观包**，或直接使用仓库中的 [外观包目录](codex-deepseek-pet)。不同宿主版本的表现欢迎在 Issues 反馈。
 
@@ -90,7 +81,7 @@ Windows 10 / 11 x64 · 离线互动 · 自定义 AI 聊天 · Codex 外观包
 
 </details>
 
-[角色设定](docs/角色设定.md) · [素材制作说明](design/生成说明.md) · [素材权利与署名](ASSET_LICENSE.md)
+[素材制作说明](design/生成说明.md) · [素材权利与署名](ASSET_LICENSE.md)
 
 ## 使用时的分寸
 
@@ -108,7 +99,7 @@ npm.cmd ci
 npm.cmd start
 ```
 
-构建、测试、宿主接入与素材流程见 [开发指南](docs/开发指南.md)。历史发布统一列为 V1.0–V1.3，V2.0.4 是动作修复版，各历史发布页保留原编号说明。
+历史发布统一列为 V1.0–V1.3，V2.0.4 是动作修复版，各历史发布页保留原编号说明。
 
 ## 使用与分享
 
