@@ -2,20 +2,19 @@
 const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
 const root=path.join(__dirname,'..'),{clips,tracks,recoveryClip}=require('../packages/core/motion.js');
 fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
-const names=['think','dictionary','waiting','understood','recheck','right','wave','eat','hum','jump','land','sleep','wake','dance','sneak','meal-break','token-game','tail-sway','shift','settle','stretch','hungry','proud','protest','sad','surprise'];
-const inputs=names.map(k=>clips[k]).filter(c=>!tracks[c.atlas]||c.atlas==='inbetween-sleep');
-for(const id of ['dictionary','think','waiting']){
+const inputs=Object.values(clips).filter(c=>c.atlas!=='legacy'&&c.frames.length>1&&(!tracks[c.atlas]||c.atlas==='inbetween-sleep'));
+for(const [id,c] of Object.entries(clips)){
+ if(!c.hold||!recoveryClip(id,0))continue;
  let at=0;
- for(const ms of clips[id].times){inputs.push(recoveryClip(id,at));at+=ms;}
+ for(const ms of c.times){inputs.push(recoveryClip(id,at));at+=ms;}
 }
-for(const [atlas,{anchors,slots}] of Object.entries(tracks)){
+for(const [atlas,{anchors,slots,otherFoot}] of Object.entries(tracks)){
  const frames=anchors.map(i=>slots[i%slots.length]);
  inputs.push({atlas,frames,loop:false});
+ if(otherFoot!==undefined)inputs.push({atlas,frames:[frames.at(-2),otherFoot],loop:false});
 }
-const turn=Array.from({length:9},(_,i)=>i);
-inputs.push({atlas:'motion-turn',frames:turn,loop:false},{atlas:'motion-turn',frames:turn.slice().reverse(),loop:false});
-for(const name of ['review','peek','shock','pout','sorry']){
- const c=clips[name];
+for(const c of Object.values(clips)){
+ if(c.atlas!=='legacy')continue;
  for(let i=0;i<c.frames.length-1;i++){
   const a=c.frames[i],b=c.frames[i+1],atlas=a>=16?'expressions':'actions';
   if((b>=16?'expressions':'actions')===atlas)inputs.push({atlas,frames:[a%16,b%16],loop:false});

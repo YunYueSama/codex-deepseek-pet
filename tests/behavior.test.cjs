@@ -75,3 +75,18 @@ test('story recovery cannot interrupt dragging or chatting and repeated pet does
  advance(50);brain.interact('pet');assert.equal(brain.started,started);
  brain.interact('drag');assert.equal(brain.interact('token-game'),false);
 });
+
+test('a second interaction waits for touchdown but grabbing still takes effect immediately',()=>{
+ const {brain,advance}=setup();
+ brain.interact('celebrate');advance(420);brain.interact('feed');
+ assert.equal(brain.action,'jump');
+ advance(brain.until-brain.now());assert.equal(brain.tick().action,'eat');
+ advance(2000);brain.interact('celebrate');advance(420);brain.interact('drag');
+ assert.equal(brain.action,'drag');
+});
+test('a host event during a stop plays once after the feet settle',()=>{
+ const {brain,advance}=setup();brain.play('left','',30000,1);
+ advance(920);brain.stopWalking(920);brain.hostEvent({type:'task.tool_call'});
+ assert.equal(brain.action,'stop-left');
+ advance(brain.until-brain.now());assert.equal(brain.tick().action,'dictionary');
+});

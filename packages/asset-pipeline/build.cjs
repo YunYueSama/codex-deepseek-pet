@@ -2,11 +2,14 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const sharp = require('sharp');
-const { clips, atlasNames, tracks } = require('../../packages/core/motion.js');
+const { clips, atlasNames, tracks, flowPose } = require('../../packages/core/motion.js');
 const root = path.resolve(__dirname, '../..'), dir = path.join(root,'assets/whale'), out = path.join(dir,'v4');
 const sizes = [192,256,512];
 function original(atlas, frame) {
-  return atlas === 'legacy' ? [frame >= 16 ? 'expressions' : 'actions', frame % 16] : [atlas,frame];
+  if(atlas==='legacy')return [frame >= 16 ? 'expressions' : 'actions', frame % 16];
+  // Timeline slots between two drawings use the same originals as the runtime.
+  // Do not pack a full decoded bitmap for each offline fallback slot.
+  return [atlas,flowPose({atlas,frame}).frame];
 }
 function metrics(data, size) {
   const mask=Buffer.alloc(512);
@@ -35,9 +38,9 @@ async function build(){
     for(const c of Object.values(clips))for(const f of c.frames){const [a,id]=original(c.atlas,f);if(a===atlas)ids.add(id);}
     if(atlas==='work-think'){ids.add(6);ids.add(7);}
     if(atlas==='work-feedback')ids.add(3);
-    if(atlas==='idle-front')ids.add(1);
-    if(atlas==='motion-turn'||atlas==='motion-turn-left')for(const slot of tracks[atlas].slots)ids.add(slot);
+    if(atlas==='idle-front'){ids.add(1);ids.add(2);}
     const track=tracks[atlas];
+    if(track?.otherFoot!==undefined)ids.add(track.otherFoot);
     if(track)for(const index of track.anchors)ids.add(track.slots[index % track.slots.length]);
     const frames=[...ids].sort((a,b)=>a-b);
     const columns= atlas==='idle-front'?2:['motion-extra','motion-basic'].includes(atlas)?8:4;

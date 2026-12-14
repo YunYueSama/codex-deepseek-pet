@@ -9,7 +9,8 @@ const { Companion } = require('../../../../packages/core/behavior.cjs');
 const { complete, endpoint } = require('./chat.cjs');
 const { monitor } = require('../../../../packages/win32-host/environment.cjs');
 const physics = require('../../../../packages/core/physics.cjs');
-const {advanceWalk}=require('../../../../packages/core/walk.cjs');
+const {TURN_MS}=require('../../../../packages/core/motion.js');
+const {destination,planWalk,walkAt}=require('../../../../packages/core/walk.cjs');
 const registerViewport=require('./pet-protocol.cjs');
 const root = path.join(__dirname, '../../../..');
 const arg = key => process.argv.find(v => v.startsWith(`--${key}=`))?.slice(key.length + 3);
@@ -18,10 +19,10 @@ const testMode = Boolean(arg('test-user-data'));
 app.setPath('userData',path.join(app.getPath('appData'),'codex-deepseek-pet'));
 if (testMode) app.setPath('userData', path.resolve(arg('test-user-data')));
 let pet, panel, tray, store, vault, settings, timer, stopMonitor, quitting = false, locked = false;
-let drag = null, target = null, walkRemainder = 0, walkTravel = 0, nextWalk = Date.now() + 6000 + Math.random()*4000, previousTick = Date.now();
+let drag = null, walk = null, nextWalk = Date.now() + 6000 + Math.random()*4000, previousTick = Date.now();
 let context = {}, lastForeign = {}, lastPointer = '', lastState = '', lastPoll = 0, lastEnvironment = 0;
 let controller = null, history = [], capture = null, captureAt = 0, autoVisionAt = Date.now() + 120000;
-let ignored = false, pointerInside = false, lastWalkDirection = null;
+let ignored = false, pointerInside = false;
 let visibleWindows = [], windowsSeen = 0, flight = null, support = null;
 const {startBridge}=require('./host-bridge.cjs');
 const {memoryStore}=require('./local-memory.cjs');
@@ -32,8 +33,12 @@ if(testMode)module.exports.nativeGeometry=()=>({age:Date.now()-windowsSeen,enabl
 if(testMode){
  module.exports.startTestWalk=(position,distance)=>{stopWalk();support=null;flight=null;settings.autoWander=true;brain.setMode('company');brain.away=false;brain.locked=false;brain.until=0;
   // 自动化测试不受宿主长时间无输入触发的休眠打断。
-  lastEnvironment=Date.now()+60000;const start=safeBounds(position);pet.setBounds(start);target=start.x+distance;nextWalk=Date.now();return {startX:start.x,target};};
- module.exports.walkState=()=>({bounds:pet.getBounds(),travel:walkTravel,remainder:walkRemainder,target,action:brain.action,started:brain.started});
+  lastEnvironment=Date.now()+60000;const start=safeBounds(position);pet.setBounds(start);const target=start.x+distance;startWalk(start.x,target);return {startX:start.x,target};};
+ module.exports.walkState=()=>{
+  const bounds=pet.getBounds();
+  return {bounds,travel:walk?Math.abs(bounds.x-walk.start+walk.position.offset):0,
+   target:walk?.target??null,action:brain.action,started:brain.started};
+ };
 }
 // Windows 的透明宿主窗口至少为 32px；角色本身仍严格按百分比缩放。
 const size = () => ({ width: Math.max(32,Math.round(300 * settings.scale)), height: Math.max(32,Math.round(360 * settings.scale)) });
@@ -79,7 +84,7 @@ function syncMonitor() {
 }
 function openPanel() {
   if (!panel || panel.isDestroyed()) {
-    panel = new BrowserWindow({ width: 930, height: 740, minWidth: 720, minHeight: 620, title: '蓝色大肥鱼桌宠 V2.0.4',
+    panel = new BrowserWindow({ width: 930, height: 740, minWidth: 720, minHeight: 620, title: '蓝色大肥鱼桌宠 V2.0.5',
       backgroundColor: '#f7f8fc', autoHideMenuBar: true, show: false, webPreferences: bridgeOptions() });
     configureWindow(panel); panel.loadFile(path.join(root, 'apps/desktop/src/renderer/companion.html'));
     panel.once('ready-to-show', () => panel?.show());
@@ -89,12 +94,20 @@ function openPanel() {
     panel.on('closed',()=>{panel=null;brain.panelOpen=false;});
   } else { panel.show(); panel.focus(); }
 }
+function interact(kind) {
+  stopWalk();nextWalk=Date.now()+10000+Math.random()*8000;
+  brain.interact(kind);
+}
+function changeMode(mode,minutes=25) {
+  stopWalk();brain.setMode(mode,minutes);rebuildMenu();
+  return brain.snapshot();
+}
 function rebuildMenu() {
   tray?.setContextMenu(Menu.buildFromTemplate([
-    { label: '蓝色大肥鱼桌宠 V2.0.4', enabled: false }, { label: '聊天与陪伴', click: openPanel },
-    { label: '喂一口 token', click: () => brain.interact('feed') },
-    { label: '一起专注 25 分钟', click: () => brain.setMode('focus', 25) },
-    { label: '安静陪伴', type: 'checkbox', checked: brain.mode === 'quiet', click: () => brain.setMode(brain.mode === 'quiet' ? 'company' : 'quiet') },
+    { label: '蓝色大肥鱼桌宠 V2.0.5', enabled: false }, { label: '聊天与陪伴', click: openPanel },
+    { label: '喂一口 token', click: () => interact('feed') },
+    { label: '一起专注 25 分钟', click: () => changeMode('focus') },
+    { label: '安静陪伴', type: 'checkbox', checked: brain.mode === 'quiet', click: () => changeMode(brain.mode === 'quiet' ? 'company' : 'quiet') },
     { type: 'separator' },
     { label: '自动散步', type: 'checkbox', checked: settings.autoWander, click: () => { settings.autoWander = !settings.autoWander; persist(); rebuildMenu(); } },
     { label: '始终置顶', type: 'checkbox', checked: settings.alwaysOnTop, click: () => { settings.alwaysOnTop = !settings.alwaysOnTop; persist(); applySettings(); } },
@@ -208,7 +221,7 @@ function registerIpc() {
   ipcMain.on('pet:open', e => { if (trusted(e)) openPanel(); });
   ipcMain.on('pet:menu', e => { if (trusted(e)) tray.popUpContextMenu(); });
   ipcMain.on('pet:hit', (e, hit) => { if (e.sender === pet?.webContents && typeof hit === 'boolean') { pointerInside = hit; setIgnore(settings.clickThrough || (!hit && !drag)); } });
-  ipcMain.on('pet:interact', (e, kind) => { if (trusted(e)) { stopWalk(); nextWalk = Date.now() + 10000 + Math.random()*8000; brain.interact(kind); } });
+  ipcMain.on('pet:interact', (e, kind) => { if (trusted(e)) interact(kind); });
   ipcMain.on('pet:drag', (e, value) => {
     if (!trusted(e) || !value) return; const { phase, point } = value;
     if (phase === 'end') { if (drag) {
@@ -248,7 +261,7 @@ function registerIpc() {
     if(previous.scale===0&&settings.scale>0)pet.showInactive();
     applySettings(previous.startAtLogin !== settings.startAtLogin); return publicSettings();
   });
-  handle('companion:mode', value => { brain.setMode(value?.mode, Number(value?.minutes) || 25); stopWalk(); rebuildMenu(); return brain.snapshot(); });
+  handle('companion:mode', value => changeMode(value?.mode, Number(value?.minutes) || 25));
   handle('companion:chat', async value => {
     const image = value?.attach && settings.vision && Date.now() - captureAt < 120000 ? capture : null;
     if (value?.attach && !image) throw new Error('画面预览已过期，请重新截取。');
@@ -268,10 +281,49 @@ function registerIpc() {
     fs.cpSync(path.join(root, 'codex-deepseek-pet'), destination, { recursive: true, errorOnExist: true }); return destination;
   });
 }
-function stopWalk(settle=false) {
-  if(lastWalkDirection||walkRemainder||walkTravel)send(pet,'pet:walk-offset',{offset:0,elapsed:null});
-  walkRemainder=0;walkTravel=0;
-  if (target !== null || lastWalkDirection) { target = null; lastWalkDirection = null; if (['left', 'right'].includes(brain.action)) { const direction=brain.action;brain.until = 0; brain.play(settle?`stop-${direction}`:'idle', '', 0, settle?1:0); } }
+function startWalk(x,target) {
+  const direction=target<x?'left':'right';
+  if(!brain.play(direction,'',30000,1))return;
+  const plan=planWalk(x,target,settings.scale);
+  walk={...plan,direction,started:brain.started,position:walkAt(plan,0)};
+}
+function stopWalk() {
+  if(!walk)return;
+  if(brain.action===walk.direction){
+    const elapsed=Math.min(TURN_MS,Date.now()-walk.started)+walk.position.elapsed;
+    brain.stopWalking(elapsed);
+  }
+  walk=null;
+}
+function walkTick(now,full) {
+  if(drag||flight||!settings.autoWander||full||brain.away||brain.panelOpen||brain.chatBusy||brain.mode!=='company'){
+    stopWalk();return;
+  }
+  if(walk&&brain.action!==walk.direction){stopWalk();return;}
+  if(!walk){
+    if(now<nextWalk||!brain.canWander())return;
+    const b=pet.getBounds(),area=screen.getDisplayMatching(b).workArea;
+    const inset=28*settings.scale;
+    const left=support?support.left-b.width/2+inset:area.x;
+    const right=support?support.right-b.width/2-inset:area.x+area.width-b.width;
+    const target=destination(b.x,left,right,settings.scale);
+    if(target===null){nextWalk=now+30000;return;}
+    startWalk(b.x,target);
+    if(!walk)return;
+  }
+  const b=pet.getBounds();
+  const position=walkAt(walk,now-walk.started);
+  walk.position=position;
+  if(position.x!==b.x){
+    pet.setBounds(fixedSizeBounds({x:position.x,y:b.y},size()),false);
+    if(support)support.anchorX+=position.x-b.x;
+  }
+  if(position.done){
+    stopWalk();nextWalk=now+12000+Math.random()*12000;savePosition();
+  }else if(position.elapsed>0){
+    send(pet,'pet:walk-offset',{offset:position.offset,elapsed:position.elapsed,at:now,
+      rate:position.rate,limit:walk.gaitMs,velocity:(walk.target-walk.start)/walk.gaitMs,started:walk.started});
+  }
 }
 function physicalTick(dt) {
   const b=pet.getBounds(),area=screen.getDisplayMatching(b).workArea;
@@ -299,10 +351,14 @@ function tick() {
   if (!locked && now - lastEnvironment > 3000) {
     lastEnvironment = now; brain.context({ idleSeconds: powerMonitor.getSystemIdleTime(), locked, fullscreen: full, category: settings.environment ? context.category : 'other' });
   }
-  brain.locked = locked || Boolean(full); const state = brain.tick(); const signature = JSON.stringify(state);
+  brain.locked = locked || Boolean(full);
+  const before=brain.tick(),visible=!locked&&pet.isVisible();
+  if(visible){physicalTick(dt);walkTick(now,full);}else stopWalk();
+  // 先结算落地与收步，再发布画面。终点这一帧不能用旧的走路状态重采样。
+  const state=brain.revision===before.revision?before:brain.snapshot();
+  const signature=JSON.stringify(state);
   if (lastState !== signature) { lastState = signature; send(pet, 'pet:state', state); send(panel, 'pet:state', state); }
-  if (locked || !pet.isVisible()) { stopWalk(); return; }
-  physicalTick(dt);
+  if(!visible)return;
   const interval = full || powerMonitor.isOnBatteryPower() ? 120 : 40;
   if (now - lastPoll >= interval) {
     lastPoll = now; const b = pet.getBounds(); const cursor = screen.getCursorScreenPoint(); const key = `${cursor.x},${cursor.y},${b.x},${b.y}`;
@@ -310,30 +366,6 @@ function tick() {
       // 仅用于透明轮廓命中与鼠标穿透，不参与角色朝向或动画选择。
       send(pet, 'pet:hit-point', { localX: cursor.x - b.x, localY: cursor.y - b.y });
     }
-  }
-  const walking = ['left', 'right'].includes(brain.action) && target !== null;
-  if (drag || flight || !settings.autoWander || (!brain.canWander() && !walking) || full) stopWalk();
-  else if (now >= nextWalk) {
-    const b = pet.getBounds(); const area = screen.getDisplayMatching(b).workArea;
-    if (target === null) {
-      const span=160*settings.scale;
-      const left=Math.max(b.x-span,support?support.left-b.width/2+28:area.x),right=Math.min(b.x+span,support?support.right-b.width/2-28:area.x+area.width-b.width);
-      if(right-left<24*settings.scale){nextWalk=now+30000;return;}
-      target=Math.round(left+Math.random()*(right-left));
-      if(Math.abs(target-b.x)<18*settings.scale){target=null;nextWalk=now+15000;return;}
-    }
-    const delta = target - b.x,direction = delta < 0 ? 'left' : 'right';
-    if (lastWalkDirection !== direction) { if(!brain.play(direction, '', 30000, 1)){stopWalk();return;} lastWalkDirection = direction; }
-    // 转身时不滑行，随后缓起步，接近目标时减速收步。
-    const startup=Math.max(0,Math.min(1,(now-brain.started-600)/300));
-    const braking=Math.min(1,Math.max(.2,Math.abs(delta)/(24*settings.scale)));
-    const movement=advanceWalk(delta,55*settings.scale*startup*braking*dt,walkRemainder);
-    const step=movement.step;walkTravel+=Math.max(0,Math.abs(step)+movement.remainder-walkRemainder);walkRemainder=movement.remainder;
-    if(step)pet.setBounds(fixedSizeBounds({ x: b.x + step, y: b.y }, size()), false);
-    // 步态随真实路程推进；起步和刹车时不会脚快速蹬、身体却慢慢滑。
-    send(pet,'pet:walk-offset',{offset:movement.offset,elapsed:walkTravel/(55*Math.max(.01,settings.scale))*1000,at:now,rate:startup*braking});
-    if(support)support.anchorX+=step;
-    if (Math.abs(delta) <= Math.abs(step)) { stopWalk(true); nextWalk = now + 12000 + Math.random() * 12000; savePosition(); }
   }
   if (panel?.isVisible() && !capture && settings.autoVision && settings.vision && !full && !locked && !controller && !drag && brain.mode === 'company' && now > autoVisionAt && lastForeign.handle && powerMonitor.getSystemIdleTime() < 60) {
     autoVisionAt = now + 120000;
@@ -352,7 +384,7 @@ else {
     memory=memoryStore(app.getPath('userData'));
     if(settings.keepHistory){try{history=memory.load();if(settings.summarizeHistory)notes=memory.notes();}catch{console.error('Local conversation could not be loaded');}}
     const bridgeDir=testMode?app.getPath('userData'):path.join(app.getPath('home'),'.codex-deepseek-pet');
-    startBridge(bridgeDir,event=>{const acted=brain.hostEvent(event);if(acted)stopWalk();return acted;})
+    startBridge(bridgeDir,event=>{stopWalk();return brain.hostEvent(event);})
       .then(bridge=>{if(quitting)bridge.close();else hostBridge=bridge;}).catch(()=>console.error('Local pet bridge unavailable'));
     app.setAppUserModelId('com.yunyuesama.codexpet');
     pet = new BrowserWindow({ ...safeBounds(settings.position), transparent: true, frame: false, resizable: false, maximizable: false,
@@ -362,7 +394,7 @@ else {
     pet.on('close', e => { if (!quitting) { e.preventDefault(); pet.hide(); rebuildMenu(); } });
     pet.webContents.on('render-process-gone', () => { drag = null; pet.reload(); });
     tray = new Tray(nativeImage.createFromPath(path.join(root, 'build/icon.png')).resize({ width: 24, height: 24 }));
-    tray.setToolTip('蓝色大肥鱼桌宠 V2.0.4'); tray.on('click', openPanel); rebuildMenu();
+    tray.setToolTip('蓝色大肥鱼桌宠 V2.0.5'); tray.on('click', openPanel); rebuildMenu();
     if (!testMode && !globalShortcut.register('CommandOrControl+Alt+P', toggleThrough)) notify('穿透快捷键已被占用，可从托盘恢复。');
     for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => { stopWalk(); pet.setBounds(safeBounds(pet.getBounds())); savePosition(); });
     const suspend = () => { locked = true; controller?.abort(); capture = null; drag = null; };

@@ -51,6 +51,5 @@ if(!process.versions.electron){
   }
   report.maskBytes=await pet.webContents.executeJavaScript('cache.mask.length');
   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));
- }catch(error){console.error(error);process.exitCode=1;}finally{app.exit(process.exitCode||0);}});
+ }catch(error){console.error(error);process.exitCode=1;}finally{app.once('will-quit',()=>app.exit(process.exitCode||0));app.quit();}});
 }
-

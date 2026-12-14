@@ -7,10 +7,13 @@ from rigid_motion import inbetween, alignment, warp_rgba
 
 root = Path(__file__).resolve().parents[2]
 source = root / 'design/sources/work-v4'
-target = root / 'assets/whale'
+# Raw sheets are intermediate inputs. Keep them out of the runtime tree until
+# colour correction and shared entry/exit drawings have succeeded for every atlas.
+target = root / 'artifacts/registered-art'
+target.mkdir(parents=True, exist_ok=True)
 art = {}
 tracks = json.loads(subprocess.check_output(['node','-p',"JSON.stringify(require('./packages/core/motion.js').tracks)"],cwd=root))
-for name, rows in [('think',2),('walk',2),('stride',2),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4),('rest',3),('recline',2),('meal',3),('turn-right',2),('pivot',2)]:
+for name, rows in [('think',2),('walk',2),('steps',4),('greeting',4),('sway',4),('hop',4),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4),('rest',3),('recline',2),('meal',3),('turn-right',2),('pivot',2)]:
     image = cv2.imread(str(source / (name + '.png')), cv2.IMREAD_UNCHANGED)
     height, width = image.shape[:2]
     parts = []
@@ -32,13 +35,16 @@ for name, rows in [('think',2),('walk',2),('stride',2),('work',3),('stance',4),(
             x, y, w, h = cv2.boundingRect(alpha)
             parts.append(tile[y:y+h,x:x+w].copy())
     scale = min(409 / max(p.shape[0] for p in parts), 474 / max(p.shape[1] for p in parts))
+    if name in ('steps','greeting','sway','feed','work','meal','pivot','turn-right','think'):
+        # Match the standing reference, not the height of the tallest motion.
+        scale = min(scale, 404 / np.median([p.shape[0] for p in parts]))
     if name == 'recline':
         # Both sheets share a seated pose. A sitting-only sheet has no standing
         # figure to set its scale; enlarging it to standing height makes the head pop.
         _, _, _, seated_h = cv2.boundingRect(art['rest'][8][:,:,3])
         scale = min(seated_h / parts[0].shape[0], 474 / max(p.shape[1] for p in parts))
     frames = []
-    for part in parts:
+    for index, part in enumerate(parts):
         # Premultiplied resampling avoids pulling hidden background RGB into the line art.
         rgba = part.astype(np.float32)
         rgba[:,:,:3] *= rgba[:,:,3:4]/255
@@ -48,11 +54,16 @@ for name, rows in [('think',2),('walk',2),('stride',2),('work',3),('stance',4),(
         h,w = tile.shape[:2]
         canvas = np.zeros((512,512,4),'uint8')
         x = (512-w)//2
-        if name in ('feed', 'perform','meal'):
+        if name in ('feed','perform','meal','work','greeting','hop','think') or (name=='sway' and index<=8) or (name=='food' and index in (2,4,6,7,12,13,14,15)):
             # Register the planted shoes, so a waving tail cannot pull the face sideways.
             _, shoe_x = np.where(tile[-7:, :, 3] > 160)
-            x = round(246 - float(np.median(shoe_x)))
-        canvas[472-h:472,x:x+w] = tile
+            x = round(246 - (int(shoe_x.min()) + int(shoe_x.max())) / 2)
+        # Feet rise toward the skirt in flight. Keep the head on its arc while
+        # the renderer adds the jump height to the entire drawing.
+        bottom = 472
+        if name == 'hop' and 6 <= index <= 9:
+            bottom -= max(0,403-h)
+        canvas[bottom-h:bottom,x:x+w] = tile
         frames.append(canvas)
     art[name] = frames
 
@@ -60,9 +71,8 @@ def save(name, frames, columns=4, cell=512):
     frames=[cv2.resize(f,(cell,cell),interpolation=cv2.INTER_AREA) if cell!=512 else f for f in frames]
     while len(frames)%columns: frames.append(np.zeros_like(frames[0]))
     sheet=np.vstack([np.hstack(frames[i:i+columns]) for i in range(0,len(frames),columns)])
-    tmp=target/(name+'.next.png')
-    if not cv2.imwrite(str(tmp),sheet):raise RuntimeError(name)
-    tmp.replace(target/(name+'.png'))
+    if not cv2.imwrite(str(target/(name+'.png')),sheet):
+        raise RuntimeError(name)
 
 from functools import lru_cache
 @lru_cache(maxsize=32)
@@ -70,14 +80,16 @@ def pose_alignment(group,a,b):
     def lum(frame):
         opacity=frame[:,:,3:4].astype('float32')/255
         return cv2.cvtColor((frame[:,:,:3]*opacity+240*(1-opacity)).astype('uint8'),cv2.COLOR_BGR2GRAY)
-    return alignment(lum(art[group][a]),lum(art[group][b]),group in ('feed','meal','turn','turn-left'))
+    return alignment(lum(art[group][a]),lum(art[group][b]),group in ('bite','lunch','turn','turn-left','wave','gait','hum','tail','idle','sneak'))
 
 def sequence(atlas,group,keys):
     track = tracks[atlas]
     slots, anchors = track['slots'], track['anchors']
+    if len(keys) != len(anchors) - int(track['loop']):
+        raise ValueError(f'{atlas}: drawing count does not match timing anchors')
     result = [art[group][keys[0]]] * (max(slots)+1)
     for index, slot in enumerate(slots):
-        i = min(len(anchors)-2, np.searchsorted(anchors,index,side='right')-1)
+        i = max(0,min(len(anchors)-2, np.searchsorted(anchors,index,side='right')-1))
         fraction = (index-anchors[i])/(anchors[i+1]-anchors[i])
         a,b = keys[i], keys[(i+1)%len(keys)]
         tile=art[group][b if fraction==1 else a]
@@ -125,37 +137,47 @@ def register_gait(poses):
         scale = np.clip((floor-face_y)/(floor-face_y-dy),.98,1.02)
         matrix = np.array([[scale,0,face_x-scale*(face_x+dx)],[0,scale,floor*(1-scale)]])
         registered.append(warp_rgba(frame,matrix))
-    return registered
+    # Put the midpoint between the two planted shoes above the window
+    # centre. Mirroring a portrait centred on its trailing hair moves the
+    # body sideways by ~50 px even before the window has started to move.
+    return [place_face(frame, 294) for frame in registered]
 
 neutral=art['stance'][8]
 save('work-think',[neutral]+art['think'][1:]);save('work-feedback',art['work']+[neutral])
-# One contact, weight transfer and passing pose sequence per leg. The extra
-# sheet supplies the forward swing previously missing immediately before contact.
-art['gait'] = art['walk'][:4] + art['stride'][:4] + art['walk'][4:] + art['stride'][4:]
-art['gait'] = register_gait(art['gait'])
+# Start at the passing pose, with the weight-bearing leg under the body.
+# The opposite leg passes eight cels later. Both are safe stopping points.
+art['gait'] = register_gait(art['steps'][11:] + art['steps'][:11])
 save('inbetween-walk',sequence('inbetween-walk','gait',list(range(16))))
-save('idle-front',[art['stance'][8],art['stance'][10]],2)
-art['turn']=[neutral]+art['pivot'][:7]+art['turn-right'][3:8]+[art['walk'][0]]
-art['turn-left']=[neutral]+art['stance'][1:8]+[cv2.flip(art['walk'][0],1)]
-register_turn(art['turn'],10)
-register_turn(art['turn-left'],6)
-save('motion-turn',sequence('motion-turn','turn',list(range(len(art['turn'])))))
-save('motion-turn-left',sequence('motion-turn-left','turn-left',list(range(9))))
-art['meal']=[neutral]+art['meal']+[neutral]
+save('idle-front',[neutral,art['stance'][10],art['stance'][9]],2)
+# Both turns stay at three-quarter profile; a pure side view would snap
+# back toward the camera on the first moving frame.
+pivot = art['pivot']
+art['turn']=[neutral]+pivot[1:8]+art['turn-right'][4:6]+[art['gait'][0]]
+art['turn-left']=[neutral]+art['stance'][1:3]+[cv2.flip(f,1) for f in pivot[3:8]+[art['turn-right'][5],art['gait'][0]]]
+for atlas,group in [('motion-turn','turn'),('motion-turn-left','turn-left')]:
+    poses = art[group]
+    register_turn(poses,len(poses)-3)
+    save(atlas,sequence(atlas,group,list(range(len(poses)))))
+
 art['rest']=[neutral]+art['rest'][1:8]+art['recline']
-art['hum']=[neutral]+[art['perform'][i] for i in (8,9,8,10,11)]+[neutral]
-art['puzzle']=[neutral]+[art['food'][i] for i in (12,13,14,15,12)]+[neutral]
-save('dense-idle',sequence('dense-idle','stance',[12,13,14,15]))
-for atlas,group,keys in [
-    ('dense-wave','perform',[0,1,2,3,0]),('dense-dance','perform',[7,4,5,6,7]),
-    ('dense-sneak','food',[4,7,6,4]),('dense-eat','feed',list(range(8))),
-    ('story-hum','hum',list(range(7))),('story-tail','perform',[12,13,14,15]),
-    ('story-meal','meal',list(range(14))),('story-token','puzzle',list(range(7)))]:
-    save(atlas,sequence(atlas,group,keys),cell=384 if atlas.startswith('story-') else 512)
-# Preserve the nonsequential authored timeline indices for takeoff, landing and waking.
-for action,group,keys in [('jump','physical',list(range(8))),('sleep','rest',list(range(len(art['rest']))))]:
-    atlas='inbetween-'+action
-    save(atlas,sequence(atlas,group,keys))
+art['hop'][0]=art['hop'][-1]=neutral
+# All of these clips enter and exit through the same whole standing drawing.
+def gesture(atlas,group,sheet,indices):
+    art[group]=[neutral]+[art[sheet][i] for i in indices]+[neutral]
+    save(atlas,sequence(atlas,group,list(range(len(art[group])))),cell=384 if atlas.startswith('story-') else 512)
+
+gesture('dense-wave','wave','greeting',[1,2,3,4,7,5,7,6,2,1])
+gesture('dense-dance','dance','sway',[8,9,10,11,10,12,13,14,15,14,8])
+gesture('dense-sneak','sneak','food',[7,4,6,2,4,7])
+gesture('dense-eat','bite','feed',range(8))
+gesture('story-hum','hum','greeting',[8,9,10,11,12,11,10,13,14,15,14,9,8])
+gesture('story-tail','tail','sway',range(1,7))
+gesture('story-meal','lunch','meal',range(12))
+gesture('story-token','puzzle','food',[12,13,14,15,12])
+art['idle']=[neutral]+art['sway'][1:7]+[neutral]+art['stance'][13:16]+[neutral]
+save('dense-idle',sequence('dense-idle','idle',list(range(12))))
+for action,group in [('jump','hop'),('sleep','rest')]:
+    save('inbetween-'+action,sequence('inbetween-'+action,group,list(range(len(art[group])))))
 e=art['emotion'];w=art['work'];g=art['perform'];p=art['physical'];f=art['food'];n=art['stance']
 save('actions',[n[8],n[13],w[8],w[9],e[4],e[15],e[12],e[14],e[6],e[9],g[2],p[15],cv2.flip(art['walk'][0],1),art['walk'][0],e[2],p[4]])
 save('expressions',[e[0],e[1],e[2],e[1],f[4],f[5],f[6],f[7],w[9],e[3],e[5],e[10],g[4],g[6],n[14],p[15]])

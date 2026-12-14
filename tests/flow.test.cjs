@@ -1,7 +1,39 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto');
-const root=path.join(__dirname,'..'),{clips,sample,drawing,flowPose,tracks}=require('../packages/core/motion.js');
+const root=path.join(__dirname,'..'),{clips,sample,drawing,flowPose,tracks,stopClip}=require('../packages/core/motion.js');
 const context={};vm.runInNewContext(fs.readFileSync(path.join(root,'assets/whale/pose-alignment.js'),'utf8'),context);const data=context.PetPoseAlignment;
+const { Companion }=require('../packages/core/behavior.cjs');
+test('interruptions begin on the actual displayed drawing, even between timeline slots',()=>{
+ for(const action of ['dictionary','waiting','think','review','recheck','hum','meal-break','token-game','eat','sneak','wave','dance','tail-sway','sleep','curl']){
+  const duration=clips[action].times.reduce((a,b)=>a+b,0);
+  for(let at=0;at<duration;at+=5){
+   let now=0;
+   const brain=new Companion({now:()=>now});
+   if(action==='sleep')brain.context({idleSeconds:200});
+   else brain.play(action,'',5000,10);
+   now=at;
+   const visible=()=>{
+    const state=brain.snapshot(),p=sample(state.action,now-state.started,false,state.recovery);
+    const d=drawing(p,data.entries);
+    return {atlas:p.atlas,frame:d.frame,x:d.x||0,y:d.y||0,angle:d.angle||0};
+   };
+   const before=visible();
+   if(action==='sleep')brain.context({idleSeconds:0});
+   else brain.interact('pet');
+   assert.deepEqual(visible(),before,`${action} interrupted at ${at} ms`);
+  }
+ }
+});
+test('an unattended work action puts away its props before returning to idle',()=>{
+ for(const action of ['think','dictionary','waiting','review','recheck']){
+  let now=0;const brain=new Companion({now:()=>now});
+  brain.play(action,'',5000,85);now=5000;
+  const state=brain.tick();
+  const p=sample(state.action,0,false,state.recovery);
+  assert.equal(p.atlas,clips[action].atlas);assert.equal(p.frame,clips[action].frames.at(-1));
+  now=state.until;assert.equal(brain.tick().action,'idle');
+ }
+});
 test('motion fields match the current original drawings and every supported frame boundary',()=>{
  for(const [atlas,hash]of Object.entries(data.sourceHashes))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'assets/whale',atlas+'.png'))).digest('hex'),hash,`${atlas}: regenerate motion fields after redrawing`);
  for(const name of ['right','wave','eat','hum','sleep','wake']){
@@ -58,5 +90,7 @@ test('both turns share the exact idle drawing and the first walking drawing at t
   assert.equal(p.flip,false);
   assert.ok((await cell(p.atlas,p.frame,4)).equals(neutral),'turn must begin with the visible idle pose');
   assert.ok((await cell(stop.atlas,stop.frame,4)).equals(await cell('inbetween-walk',0,4,direction==='left')),'turn must meet the actual gait');
+  const odd=sample('stop-'+direction,0,false,stopClip(direction,600+480));
+  assert.ok((await cell(odd.atlas,drawing(odd,data.entries).frame,4)).equals(await cell('inbetween-walk',16,4,direction==='left')),'the last planted foot must not switch on odd routes');
  }
 });

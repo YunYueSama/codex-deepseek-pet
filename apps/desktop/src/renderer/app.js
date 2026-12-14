@@ -19,8 +19,9 @@ function resizeCanvas(){
 }
 window.addEventListener('resize',resizeCanvas);
 async function loadAssets(){
- resizeCanvas();await cache.init();assetsReady=true;
- for(const name of cache.resident)await cache.ensure(name);
+ resizeCanvas();await cache.init();
+ await Promise.all([...cache.resident].map(name=>cache.ensure(name)));
+ assetsReady=true;
 }
 loadAssets().catch(loadError);
 function paint(p,alpha=1){
@@ -34,6 +35,11 @@ function paint(p,alpha=1){
  paintedHit={atlas:p.atlas,frame:sprite.frame,inverse:ctx.getTransform().inverse()};
  ctx.restore();
 }
+function samePose(a,b){
+ return a&&a.atlas===b.atlas&&a.frame===b.frame&&a.nextFrame===b.nextFrame&&a.frameMix===b.frameMix&&
+  a.blink===b.blink&&a.flip===b.flip&&a.x===b.x&&a.y===b.y&&a.rotation===b.rotation&&
+  a.scaleX===b.scaleX&&a.scaleY===b.scaleY;
+}
 function draw(now){
  requestAnimationFrame(draw);
  const reduced=settings.reducedMotion||motionPreference.matches;
@@ -43,29 +49,31 @@ function draw(now){
  nextFrameAt+=interval;if(nextFrameAt<now-interval)nextFrameAt=now+interval;
  const dt=Math.min(.1,(now-lastFrameAt)/1000);lastFrameAt=now;
  const clock=Date.now();
- let elapsed=clock-state.started;
- if(['left','right'].includes(state.action)&&elapsed>=600&&walkClock){
-  // Native movement and drawing run on separate clocks. Advance between two
-  // geometry messages at the measured gait rate, capped if the window stalls.
-  elapsed=600+walkClock.elapsed+Math.max(0,Math.min(32,clock-walkClock.at))*walkClock.rate;
+ let elapsed=clock-state.started,offset=0;
+ if(walkClock&&walkClock.started===state.started){
+  // 窗口只接受整数坐标。用同一个步态进度补齐小数位以及两次位置通知之间的移动。
+  const ahead=Math.min(walkClock.limit-walkClock.elapsed,Math.max(0,Math.min(32,clock-walkClock.at))*walkClock.rate);
+  elapsed=PetMotion.TURN_MS+walkClock.elapsed+ahead;
+  offset=walkOffset+ahead*walkClock.velocity;
  }
  let pose=PetMotion.sample(state.action,elapsed,reduced,state.recovery);
  cache.current=pose.atlas;
- if(cache.groups.get(pose.atlas)?.size!==cache.size)cache.ensure(pose.atlas);
- if(!cache.bitmap(pose.atlas,pose.frame))return;
+ const group=cache.groups.get(pose.atlas);
+ if(group?.size!==cache.size)cache.ensure(pose.atlas);
+ if(!group)return;
  const identity=`${state.action}:${pose.atlas}`;
  if(identity!==poseKey){poseKey=identity;transitionFrom=lastPose;transitionAt=now;}
  // 鼠标抓取点带动身体，惯性用阻尼追随；释放后缓慢回正，不直接跳回零角度。
  const dragging=state.action==='drag',follow=1-Math.exp(-12*dt);
  if(now-kineticsAt>140)kinetics={vx:0,vy:0};
  sway+=((dragging?-kinetics.vx/4000:0)-sway)*follow;
- stretch+=((dragging?Math.min(.05,.02+Math.abs(kinetics.vy)/24000):0)-stretch)*follow;
+ stretch+=((dragging?Math.min(.018,.006+Math.abs(kinetics.vy)/54000):0)-stretch)*follow;
  if(!reduced){pose.rotation+=sway;pose.scaleY+=stretch;pose.scaleX-=stretch*.5;}
  if(!reduced)pose=PetMotion.transition(transitionFrom,pose,now-transitionAt);
  // 窗口坐标只能是整数；在画布补上未满一像素的路程，使低速散步连续移动。
- if(pose.walking)pose.x+=walkOffset*2/Math.max(.01,settings.scale??1);
- const key=JSON.stringify(pose);
- if(key!==lastDraw){lastDraw=key;ctx.clearRect(0,0,600,600);
+ if(pose.walking)pose.x+=offset*2/Math.max(.01,settings.scale??1);
+ // 原画异步切到高分辨率后，静止姿势也需要重新绘制一次。
+ if(lastDraw!==group||!samePose(lastPose,pose)){lastDraw=group;ctx.clearRect(0,0,600,600);
   // 每帧只绘制一个实像；动作过渡不再叠加前后两张角色，以免留下双轮廓残影。
   paint(pose);lastPose=pose;updateHit();
  }
@@ -84,9 +92,16 @@ function updateHit(){
 }
 api?.onHitPoint(p=>{pointer={x:p.localX,y:p.localY};updateHit();});
 api?.onKinetics(value=>{kinetics=value;kineticsAt=performance.now();});
-api?.onWalkOffset(value=>{walkOffset=value.offset;walkClock=Number.isFinite(value.elapsed)?value:null;});
+api?.onWalkOffset(value=>{walkOffset=value.offset;walkClock=value;});
 api?.onState(value=>{
  state=value;bubble.textContent=value.message;lastDraw='';
+ if(value.action!=='left'&&value.action!=='right'){walkClock=null;walkOffset=0;}
+ if(assetsReady){
+  const first=PetMotion.sample(value.action,0,false,value.recovery);
+  cache.ensure(first.atlas);
+  if(value.nextAction)cache.ensure(PetMotion.sample(value.nextAction,0).atlas);
+  if(value.action==='right'||value.action==='left')cache.ensure(PetMotion.clips.right.atlas);
+ }
 });
 api?.onSettings(value=>{
  settings=value;lastDraw='';
@@ -116,4 +131,3 @@ canvas.addEventListener('lostpointercapture',()=>release(true));
 canvas.addEventListener('contextmenu',e=>{e.preventDefault();api?.menu();});
 canvas.addEventListener('keydown',e=>{if(['Enter',' ','f','F'].includes(e.key)){e.preventDefault();if(e.key==='Enter')api?.open();else api?.interact(e.key===' '?'pet':'feed');}});
 requestAnimationFrame(draw);api?.ready();
-

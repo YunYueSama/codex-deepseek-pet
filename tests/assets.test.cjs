@@ -24,11 +24,11 @@ test('Codex desktop and web exports use distinct dimensions and valid manifest',
  assert.equal(desktop.width,1536);assert.equal(desktop.height,2288);assert.equal(desktop.hasAlpha,true);assert.equal(web.height,1872);
 });
 
-test('front idle has two clear cells and the independently drawn icon has Windows sizes',async()=>{
+test('front idle has open, closed and half-closed drawings and the independently drawn icon has Windows sizes',async()=>{
  const png=PNG.sync.read(fs.readFileSync(path.join(root,'assets/whale/idle-front.png')));
- assert.equal(png.width,1024);assert.equal(png.height,512);
- for(let frame=0;frame<2;frame++){let visible=0;for(let y=0;y<512;y++)for(let x=0;x<512;x++){
-  const i=(y*1024+frame*512+x)*4,a=png.data[i+3];if(a>200)visible++;
+ assert.equal(png.width,1024);assert.equal(png.height,1024);
+ for(let frame=0;frame<3;frame++){let visible=0;for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+  const i=((y+Math.floor(frame/2)*512)*1024+frame%2*512+x)*4,a=png.data[i+3];if(a>200)visible++;
   if(x<12||x>499||y<12||y>499)assert.equal(a,0);
  }assert.ok(visible>30000);}
  const icon=await sharp(path.join(root,'build/icon.png')).metadata();assert.equal(icon.width,512);assert.equal(icon.height,512);assert.equal(icon.hasAlpha,true);

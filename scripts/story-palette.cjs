@@ -64,4 +64,35 @@ async function normalizeFrames(frames,reference,{perImage=false}={}){
  }
  return {frames:output,report:{reference:{medianHue:target.medianHue,medianSaturation:target.medianSaturation},source,frames:frames.length,perImage}};
 }
-module.exports={normalizeFrames};
+// Compare the upper 200/512 of the visible figure. A white apron, food or
+// an open book should not affect hair brightness when the pose changes.
+function balanceBlues(sheet,size,reference){
+ const {data,width,height}=sheet;
+ for(let y0=0;y0<height;y0+=size)for(let x0=0;x0<width;x0+=size){
+  const values=[];
+  let top=size;
+  for(let y=0;y<Math.min(size,top+size*200/512);y+=2)for(let x=0;x<size;x+=2){
+   const p=((y+y0)*width+x+x0)*4;
+   if(data[p+3]<200)continue;
+   top=Math.min(top,y);
+   const {h,s,v}=rgbToHsv(data[p],data[p+1],data[p+2]);
+   if(h>=210&&h<260&&s>.21&&v>.165&&v<.95)values.push(v);
+  }
+  if(!values.length)continue;
+  const level=quantile(values.sort((a,b)=>a-b),.5);
+  if(reference===undefined)return level;
+  const change=reference-level;
+  if(Math.abs(change)<1/255)continue;
+  for(let y=y0;y<y0+size;y++)for(let x=x0;x<x0+size;x++){
+   const p=(y*width+x)*4;
+   if(data[p+3]<16)continue;
+   const {h,s,v}=rgbToHsv(data[p],data[p+1],data[p+2]);
+   if(h<200||h>270||s<.12||v<=.10||v>=.97)continue;
+   // Preserve black line art, catchlights and near-white trim.
+   const strength=Math.min(1,(v-.10)/.32,(.97-v)/.22,(s-.12)/.18);
+   const factor=1+change*strength/v;
+   for(let k=0;k<3;k++)data[p+k]=Math.round(data[p+k]*factor);
+  }
+ }
+}
+module.exports={normalizeFrames,balanceBlues};

@@ -22,3 +22,33 @@ test('runtime and Codex action sheets stay within the standard blue palette',asy
   assert.ok(Math.abs(actual.purpleShare-reference.purpleShare)<=.006,`${name} saturated purple share ${(actual.purpleShare*100).toFixed(2)}% vs standard ${(reference.purpleShare*100).toFixed(2)}%`);
  }
 });
+
+test('every packaged pose matches idle hair brightness, with stable height for standing actions',async()=>{
+ const manifest=require('../assets/whale/v4/manifest.v4.json');
+ let idle;
+ const standing=new Set(['idle-front','motion-turn','motion-turn-left','inbetween-walk','dense-idle','dense-eat','dense-wave','dense-sneak','dense-dance','work-think','work-feedback','story-meal','story-hum','story-tail','story-token','actions']);
+ for(const name of ['idle-front',...Object.keys(manifest.atlases).filter(a=>a!=='idle-front')]){
+  const {columns,frames}=manifest.atlases[name],size=256;
+  const {data,info}=await sharp(path.join(atlasDir,'v4',name+'-256.webp')).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  for(const [i,frame] of frames.entries()){
+   let top=size,base=0;const blue=[];
+   for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const p=((Math.floor(i/columns)*size+y)*info.width+i%columns*size+x)*4;
+    if(data[p+3]<180)continue;
+    top=Math.min(top,y);base=y;
+    if(y>=top+100)continue;
+    const c=hsv(data[p],data[p+1],data[p+2]);
+    if(c.h>=210&&c.h<260&&c.s>.21&&c.v>.165&&c.v<.95)blue.push(c.v);
+   }
+   const id=name+'/'+frame,height=base-top+1;
+   assert.ok(blue.length>1000,id+' needs a visible head');
+   const value=blue.sort((a,b)=>a-b)[Math.floor(blue.length/2)];
+   idle??={value,height};
+   assert.ok(Math.abs(value-idle.value)<=.035,id+' hair brightness drift '+(value-idle.value).toFixed(3));
+   if(standing.has(name)){
+    assert.ok(Math.abs(height-idle.height)<=5,id+' standing height '+height+' vs '+idle.height);
+    assert.ok(Math.abs(base-235)<=2,id+' moved off the floor');
+   }
+  }
+ }
+});

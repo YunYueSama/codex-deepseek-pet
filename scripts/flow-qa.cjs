@@ -40,14 +40,16 @@ else{
   const integrity=await pet.webContents.executeJavaScript(`(async()=>{
    const reference=document.createElement('canvas');reference.width=canvas.width;reference.height=canvas.height;
    const ref=reference.getContext('2d',{willReadFrequently:true});ref.imageSmoothingQuality=ctx.imageSmoothingQuality;
-   let samples=0,maxStretch=0,mismatches=0;
-   for(const id of ['right','left','stop-right','stop-left','hum','meal-break','eat','token-game','dictionary','waiting','think','understood','curl','wake']){
+   let samples=0,maxStretch=0,mismatches=0,landingStretch=0;
+   const actions=Object.keys(PetMotion.clips).filter(id=>id!=='story-recover');
+   for(const id of actions){
     const clip=PetMotion.clips[id],ms=clip.times.reduce((a,b)=>a+b,0)+(['left','right'].includes(id)?600:0);
     for(let t=0;t<ms;t+=87){
      const p=PetMotion.sample(id,t);await cache.ensure(p.atlas);
      ctx.clearRect(0,0,600,600);paint(p);
      const transform=paintedHit.inverse.inverse(),s=canvas.width/600;
-     maxStretch=Math.max(maxStretch,Math.abs(Math.hypot(transform.a,transform.b)/s-1),Math.abs(Math.hypot(transform.c,transform.d)/s-1));
+     const stretch=Math.max(Math.abs(Math.hypot(transform.a,transform.b)/s-1),Math.abs(Math.hypot(transform.c,transform.d)/s-1));
+     if(id==='land')landingStretch=Math.max(landingStretch,stretch);else maxStretch=Math.max(maxStretch,stretch);
      ref.resetTransform();ref.clearRect(0,0,reference.width,reference.height);
      ref.setTransform(transform);
      ref.drawImage(cache.bitmap(p.atlas,paintedHit.frame),0,0,600,600);
@@ -60,8 +62,9 @@ else{
      samples++;
     }
    }
-   return {samples,maxStretch,mismatches};
+   return {actions:actions.length,samples,maxStretch,mismatches,landingStretch};
   })()`);
+  assert.ok(integrity.landingStretch<=.025,'landing should only compress slightly');
   assert.ok(integrity.maxStretch<.00001,'showcase poses retain their original dimensions');
   assert.equal(integrity.mismatches,0,'rendered ink must match a rigid copy of the original drawing');
   fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({...state,continuity,hit,integrity},null,2));console.log({continuity:Object.fromEntries(Object.entries(continuity).map(([name,v])=>[name,{held:v.held,p95:v.p95,max:v.max}])),hit,integrity});

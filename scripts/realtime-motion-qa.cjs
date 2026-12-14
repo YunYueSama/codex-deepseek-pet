@@ -15,7 +15,7 @@ if(!process.versions.electron){
   pet.showInactive();await sleep(500);
   // 专用测试窗口屏蔽外部状态干扰，运行的仍是原 draw/paint/采样器。
   await pet.webContents.executeJavaScript(`window.qaAction='idle';window.qaStart=Date.now();window.qaPaint=paint;window.qaEvents=[];window.qaShots=[];window.qaChanges=[];window.qaLast='';
-   paint=function(p,a){const now=performance.now();qaEvents.push(now);const id=p.atlas+':'+p.frame;if(id!==qaLast){qaChanges.push({at:now,id});qaLast=id;}qaPaint(p,a);if(!qaShots.length||now-qaShots.at(-1).at>=100)qaShots.push({at:now,png:canvas.toDataURL()});};
+   paint=function(p,a){const now=performance.now();qaEvents.push(now);qaPaint(p,a);const id=paintedHit.atlas+':'+paintedHit.frame;if(id!==qaLast){qaChanges.push({at:now,id});qaLast=id;}if(!qaShots.length||now-qaShots.at(-1).at>=100)qaShots.push({at:now,png:canvas.toDataURL()});};
    window.qaDraw=draw;draw=function(now){state={action:qaAction,started:qaStart,until:qaStart+60000,message:''};qaDraw(now);};true;`);
   const report={speed:1,actions:{}};
   for(const action of (process.env.PET_QA_ACTIONS?.split(',')||['idle','shift','right','wave','eat','jump','sleep','hum','tail-sway'])){

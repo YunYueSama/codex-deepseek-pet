@@ -9,13 +9,54 @@ app.whenReady().then(async()=>{
   registerViewport(path.join(__dirname,'..'));await window.loadURL('whalepet://local/apps/desktop/src/renderer/index.html');
   for(let i=0;i<100;i++){if(await window.webContents.executeJavaScript('assetsReady'))break;await sleep(50);}
   if(!await window.webContents.executeJavaScript('assetsReady'))throw Error('Sprite loading timed out');
-  const capture=async(action,time,recovery=null)=>{
-   const data=await window.webContents.executeJavaScript(`(async()=>{const p=PetMotion.sample(${JSON.stringify(action)},${time},false,${JSON.stringify(recovery)});await cache.ensure(p.atlas);ctx.clearRect(0,0,600,600);paint(p);return canvas.toDataURL()})()`);
+  const capture=async(action,time,recovery=null,offset=0)=>{
+   const data=await window.webContents.executeJavaScript(`(async()=>{const p=PetMotion.sample(${JSON.stringify(action)},${time},false,${JSON.stringify(recovery)});p.x+=${offset}*2;await cache.ensure(p.atlas);ctx.clearRect(0,0,600,600);paint(p);return canvas.toDataURL()})()`);
    return Buffer.from(data.split(',')[1],'base64');
   };
   const names=['idle','right','eat','wave','jump','dance','sneak','sleep'],frames=[];
   const motion=require('../packages/core/motion.js');
-  const duration=clip=>clip.times.reduce((sum,ms)=>sum+ms,0);
+  const duration=clip=>clip.duration;
+  const {planWalk,walkAt}=require('../packages/core/walk.cjs');
+  // Render both directions against a fixed viewport, using the desktop route
+  // and the same integer window / fractional canvas split as the native pet.
+  async function preview(file,width,height,ms,compose){
+   const pages=[],delay=[],count=Math.round(ms*.03);
+   for(let i=0;i<count;i++){
+    const t=Math.round(i*ms/count);
+    const parts=await compose(t);
+    pages.push(await sharp({create:{width,height,channels:4,background:'#edf1f8'}}).composite(parts).raw().toBuffer());
+    delay.push(Math.round((i+1)*ms/count)-t);
+   }
+   const output=path.join(__dirname,'../design',file+'.webp');
+   await sharp(Buffer.concat(pages),{raw:{width,height:height*count,channels:4,pageHeight:height}})
+    .webp({quality:91,smartSubsample:true,effort:4,loop:0,delay}).toFile(output);
+   const meta=await sharp(output,{animated:true}).metadata();
+   if(meta.delay.reduce((a,b)=>a+b,0)!==ms)throw Error(file+' duration mismatch');
+  }
+  const right=planWalk(0,120,1),left=planWalk(120,0,1);
+  const leg=right.duration+motion.clips['stop-right'].duration+360;
+  await preview('walk-preview',420,300,leg*2,async time=>{
+   const route=time<leg?right:left,direction=time<leg?'right':'left',elapsed=time%leg;
+   const pos=walkAt(route,elapsed);
+   const sprite=pos.done
+    ?await capture('stop-'+direction,elapsed-route.duration,motion.stopClip(direction,motion.TURN_MS+route.gaitMs))
+    :await capture(direction,elapsed<motion.TURN_MS?elapsed:motion.TURN_MS+pos.elapsed,null,pos.offset);
+   return [{input:await sharp(sprite).resize(300).png().toBuffer(),left:pos.x,top:0}];
+  });
+  const showcase=['hum','eat','dance','dictionary','jump','sleep'];
+  await preview('actions-preview',600,400,4380,async time=>{
+   const parts=[];
+   for(const [i,action] of showcase.entries()){
+    const t=Math.max(0,time-[0,330,620,250,810,0][i]);
+    let image;
+    if(action==='dictionary'&&t>1600){
+     image=await capture('story-recover',t-1600,motion.recoveryClip(action,1600));
+    }else if(action==='sleep'&&t>2810)image=await capture('wake',t-2810);
+    else image=await capture(action,t);
+    parts.push({input:await sharp(image).resize(200).png().toBuffer(),left:i%3*200,top:Math.floor(i/3)*200});
+   }
+   return parts;
+  });
   const segments=[];
   function add(action,ms=duration(motion.clips[action])){
    segments.push({action,ms});
@@ -36,10 +77,6 @@ app.whenReady().then(async()=>{
     const t=Math.round(n*ms/count);
     delays.push(Math.round((n+1)*ms/count)-t);
     animation.push(await sharp(await capture(action,t,recovery)).resize(280,280).flatten({background:'#edf1f8'}).ensureAlpha().raw().toBuffer());
-   }
-   if(action==='stop-right'){
-    const sheet={width:280,height:280*animation.length,channels:4,pageHeight:280};
-    await sharp(Buffer.concat(animation),{raw:sheet}).webp({quality:90,smartSubsample:true,loop:0,delay:delays}).toFile(path.join(__dirname,'../design/walk-preview.webp'));
    }
   }
   const hero=path.join(__dirname,'../docs/desktop-actions.webp');

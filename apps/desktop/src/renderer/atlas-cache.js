@@ -3,7 +3,7 @@ class AtlasCache {
  constructor(onError){
   this.onError=onError;this.groups=new Map();this.pending=new Map();
   this.failures=new Set();this.size=512;
-  this.resident=new Set(['idle-front','inbetween-walk','motion-turn','inbetween-jump','dense-wave']);
+  this.resident=new Set(['idle-front','inbetween-walk','motion-turn','motion-turn-left','inbetween-jump','dense-wave']);
  }
  async init(){
   const base='../../../../assets/whale/v4/';

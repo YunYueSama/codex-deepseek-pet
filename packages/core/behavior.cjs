@@ -1,6 +1,7 @@
 'use strict';
-const {clips,recoveryClip}=require('./motion.js');
+const {clips,recoveryClip,stopClip}=require('./motion.js');
 
+const finishing=new Set(['story-recover','stop-left','stop-right','wake','jump']);
 const ACTIONS = Object.freeze({
   'meal-break':[7],'token-game':[20],'tail-sway':[0],'story-recover':[0],
   'stop-left':[0],'stop-right':[0],wake:[0],
@@ -63,27 +64,38 @@ class Companion {
     let draw=this.random()*pool.reduce((n,r)=>n+r.weight,0);
     for(const r of pool){draw-=r.weight;if(draw<=0)return r;}return null;
   }
+  stopWalking(elapsed) {
+    if(this.action!=='left'&&this.action!=='right')return;
+    const stop=stopClip(this.action,elapsed);
+    this.start('stop-'+this.action,'',stop.duration,1,stop);
+  }
   play(action, message = '', duration = 4000, priority = 40) {
     if(!ACTIONS[action])return false;
-    if(this.action==='story-recover'&&this.now()<this.until&&priority<95&&action!=='story-recover'){
-      if(!this.afterRecovery||priority>=this.afterRecovery.priority)this.afterRecovery={action,message,duration,priority};
+    const now=this.now(),active=now<this.until;
+    const next={action,message,duration,priority};
+    if(active&&finishing.has(this.action)&&priority<95){
+      if(action===this.action||priority<this.priority)return false;
+      if(!this.afterRecovery||priority>=this.afterRecovery.priority)this.afterRecovery=next;
       return true;
     }
-    if(action!==this.action&&action!=='story-recover'&&priority>=this.priority&&priority<95&&this.now()<this.until){
-      const recovery=recoveryClip(this.action,this.now()-this.started);
+    if(active&&(priority<this.priority||(action===this.action&&priority===this.priority)))return false;
+    if(action!==this.action&&priority<95){
+      const recovery=recoveryClip(this.action,now-this.started);
       if(recovery){
-        this.play('story-recover','',1800,priority);
-        this.recovery=recovery;this.until=this.started+recovery.times.reduce((a,b)=>a+b,0);
-        this.afterRecovery={action,message,duration,priority};return true;
+        const waking=this.action==='sleep'||this.action==='curl';
+        const line=action==='wake'?message:action==='happy'?{
+          hum:'咳……刚才哼到哪儿了？','token-game':'……就一口。','meal-break':'我就吃一口，马上回来。'
+        }[this.action]||'':'';
+        return this.start(waking?'wake':'story-recover',line,recovery.duration,priority,recovery,
+          action==='wake'?null:next);
       }
     }
-    if (this.now() < this.until && priority < this.priority) return false;
-    // 相同事件连续到来不重置动画时间，避免连点或探针重复报告造成抽动。
-    if(action===this.action&&this.now()<this.until&&priority===this.priority)return false;
-    // 有限动作的占用时间与动画一致，避免画面已回待机却仍被动作锁住数秒。
-    const c=clips[action];if(c&&!c.loop&&!c.hold)duration=c.times.reduce((a,b)=>a+b,0);
-    this.action = action; this.message = message; this.priority = priority;
-    this.recovery=null;this.afterRecovery=null;
+    const c=clips[action];
+    return this.start(action,message,c&&!c.loop&&!c.hold?c.duration:duration,priority);
+  }
+  start(action,message,duration,priority,recovery=null,after=null) {
+    this.action=action;this.message=message;this.priority=priority;
+    this.recovery=recovery;this.afterRecovery=after;
     this.started = this.now(); this.until = this.started + duration; this.revision++;
     if(['hum','meal-break','token-game'].includes(action)){
       this.storyCooldowns.set(action,this.now()+TIMING.storyCooldown);
@@ -95,12 +107,6 @@ class Companion {
   }
   interact(kind) {
     if(kind==='pet'&&this.action==='story-recover'&&this.now()<this.until)return false;
-    if(kind==='pet'&&['hum','meal-break','token-game'].includes(this.action)&&this.now()<this.until){
-      const recovery=recoveryClip(this.action,this.now()-this.started);
-      const line=this.action==='hum'?'咳……刚才哼到哪儿了？':this.action==='token-game'?'……就一口。':'我就吃一口，马上回来。';
-      if(!this.play('story-recover',line,1800,80))return false;
-      this.recovery=recovery;this.until=this.started+recovery.times.reduce((a,b)=>a+b,0);this.afterRecovery={action:'happy',message:this.pick(LINES.pet),duration:1600,priority:80};return true;
-    }
     if(['meal-break','token-game','tail-sway'].includes(kind))return this.play(kind,'',5000,80);
     if (kind === 'drag') return this.play('drag', '呆毛！别碰歪了！', 60000, 100);
     if (kind === 'drop') { this.until = 0; return this.play('protest', '好啦，这里也行。', 2800, 100); }
@@ -127,13 +133,20 @@ class Companion {
   setMode(mode, minutes = 25) {
     if (!['company', 'focus', 'quiet'].includes(mode)) return false;
     this.mode = mode; this.focusUntil = mode === 'focus' ? this.now() + Math.max(1, Math.min(120, minutes)) * 60000 : 0;
-    this.until = 0; this.play('idle', mode === 'focus' ? '你先忙，有事再叫我。' : '好，我调整一下。', 3500, 60);
+    if(finishing.has(this.action)){this.afterRecovery=null;this.priority=0;}
+    else this.until=0;
+    this.play('idle', mode === 'focus' ? '你先忙，有事再叫我。' : '好，我调整一下。', 3500, 60);
     if(mode==='company')this.nextIdle=this.until+between(this.random,TIMING.firstMotionMin,TIMING.firstMotionMax);
     return true;
   }
   context({ idleSeconds = 0, locked = false, fullscreen = false, category = 'other' } = {}) {
     this.locked = locked || fullscreen;this.category=category;
     if (locked) return;
+    // 正在走路时，环境事件留到站稳再处理。进入离开状态会先触发收步。
+    if(this.action==='left'||this.action==='right'){
+      if(idleSeconds>=180)this.away=true;
+      return;
+    }
     if (idleSeconds >= 180 && !this.chatBusy) {
       this.away = true;
       // 原生探针重复报告空闲时保留动画起点，避免每三秒重新播放入睡过程。
@@ -141,7 +154,9 @@ class Companion {
       return;
     }
     if (this.away && idleSeconds < 5) {
-      this.away = false; this.until = 0; this.play('wake', '我醒着呢……刚才只是闭了一下眼睛。', 3500, 50); return;
+      this.away = false;
+      if(this.action==='sleep')this.play('wake', '我醒着呢……刚才只是闭了一下眼睛。', 3500, 50);
+      return;
     }
     if (this.mode !== 'company' || fullscreen || this.chatBusy || this.panelOpen || this.now()<this.contextAfter) return;
     const lines = {
@@ -156,7 +171,7 @@ class Companion {
   }
   tick() {
     const now = this.now();
-    if(this.action==='story-recover'&&this.afterRecovery&&now>=this.until){
+    if(this.afterRecovery&&now>=this.until){
       const {action,message,duration,priority}=this.afterRecovery;this.afterRecovery=null;
       this.play(action,message,duration,priority);
     }
@@ -195,7 +210,8 @@ class Companion {
   snapshot() {
     return { action: this.action, frames: ACTIONS[this.action], message: this.message, started: this.started,
       until: this.until, revision: this.revision, mode: this.mode, focusUntil: this.focusUntil,
-      fullness: Math.round(this.fullness), focusCount: this.focusCount, chatBusy: this.chatBusy,recovery:this.recovery };
+      fullness: Math.round(this.fullness), focusCount: this.focusCount, chatBusy: this.chatBusy,recovery:this.recovery,
+      nextAction:this.afterRecovery?.action };
   }
 }
 module.exports = { Companion, ACTIONS, DAILY, TIMING };

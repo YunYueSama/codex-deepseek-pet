@@ -2,6 +2,7 @@
 import json
 import hashlib
 import sys
+from functools import lru_cache
 from pathlib import Path
 import cv2
 import numpy as np
@@ -13,10 +14,14 @@ manifest = json.loads((ROOT / 'artifacts/flow-input.json').read_text(encoding='u
 size = 256
 cache, entries = {}, {}
 
+@lru_cache(maxsize=1)
+def sheet(atlas):
+    return cv2.imread(str(ROOT / 'assets/whale' / (atlas + '.png')), cv2.IMREAD_UNCHANGED)
+
 def frame(atlas, number):
     key = (atlas, number)
     if key not in cache:
-        img = cv2.imread(str(ROOT / 'assets/whale' / (atlas + '.png')), cv2.IMREAD_UNCHANGED)
+        img = sheet(atlas)
         cell = img.shape[1] // 4
         x, y = number % 4 * cell, number // 4 * cell
         tile = cv2.resize(img[y:y+cell, x:x+cell], (size, size), interpolation=cv2.INTER_AREA)
@@ -25,17 +30,17 @@ def frame(atlas, number):
         cache[key] = cv2.cvtColor(color.astype(np.uint8), cv2.COLOR_BGR2GRAY)
     return cache[key]
 
-for group in manifest:
+for group in sorted(manifest, key=lambda group: group['atlas']):
     frames = group['frames']
     for i, a in enumerate(frames):
         if i == len(frames)-1 and not group['loop']:
             continue
         b = frames[(i+1) % len(frames)]
         key = f"{group['atlas']}:{a}:{b}"
-        if key in entries:
+        if a == b or key in entries:
             continue
         first, second = frame(group['atlas'], a), frame(group['atlas'], b)
-        entries[key] = alignment(first, second, group['atlas'] in ('dense-eat','story-meal','motion-turn','motion-turn-left'))
+        entries[key] = alignment(first, second, group['atlas'] in ('dense-eat','story-meal','motion-turn','motion-turn-left','dense-wave','dense-idle','dense-sneak','story-hum','story-tail','inbetween-walk'))
 
 data = {'entries': entries, 'sourceHashes': {
     name: hashlib.sha256((ROOT/'assets/whale'/f'{name}.png').read_bytes()).hexdigest()
