@@ -39,11 +39,14 @@ for group in sorted(manifest, key=lambda group: group['atlas']):
         key = f"{group['atlas']}:{a}:{b}"
         if a == b or key in entries:
             continue
+        if 'travel' in group:
+            entries[key] = [-group['travel'], 0., 0.]
+            continue
         first, second = frame(group['atlas'], a), frame(group['atlas'], b)
-        entries[key] = alignment(first, second, group['atlas'] in ('dense-eat','story-meal','motion-turn','motion-turn-left','dense-wave','dense-idle','dense-sneak','story-hum','story-tail','inbetween-walk'))
+        entries[key] = alignment(first, second, group['atlas'] in ('reactions','relax','dense-eat','story-meal','motion-turn','motion-turn-left','dense-wave','dense-idle','dense-sneak','story-hum','story-tail'))
 
 data = {'entries': entries, 'sourceHashes': {
     name: hashlib.sha256((ROOT/'assets/whale'/f'{name}.png').read_bytes()).hexdigest()
     for name in sorted({g['atlas'] for g in manifest})}}
-(ROOT/'assets/whale/pose-alignment.js').write_text('globalThis.PetPoseAlignment='+json.dumps(data,separators=(',', ':'))+';\n', encoding='utf-8')
+(ROOT/'assets/whale/pose-alignment.js').write_bytes(('globalThis.PetPoseAlignment='+json.dumps(data,separators=(',', ':'))+';\n').encode('utf-8'))
 print(f'Registered {len(entries)} whole-drawing alignments')

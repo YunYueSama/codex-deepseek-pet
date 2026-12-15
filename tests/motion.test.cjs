@@ -188,7 +188,7 @@ test('sleep never reopens eyes after the close-eyes phase and recovery is monoto
 });
 
 test('selected inbetweens and registered keys fit their atlases and revised timelines',async()=>{
- const expected={right:{count:0,duration:960},jump:{count:6,duration:1195},sleep:{count:0,duration:2410}};
+ const expected={right:{count:28,duration:1000},jump:{count:6,duration:1195},sleep:{count:0,duration:2410}};
  for(const [name,rule]of Object.entries(expected)){
   const c=clips[name],added=c.frames.filter(f=>f>=32);assert.equal(new Set(added).size,rule.count);
   assert.equal(c.times.reduce((a,b)=>a+b,0),rule.duration);

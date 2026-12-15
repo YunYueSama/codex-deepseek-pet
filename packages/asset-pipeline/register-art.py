@@ -3,7 +3,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import json, subprocess
-from rigid_motion import inbetween, alignment, warp_rgba
+from rigid_motion import inbetween, alignment
 
 root = Path(__file__).resolve().parents[2]
 source = root / 'design/sources/work-v4'
@@ -13,7 +13,7 @@ target = root / 'artifacts/registered-art'
 target.mkdir(parents=True, exist_ok=True)
 art = {}
 tracks = json.loads(subprocess.check_output(['node','-p',"JSON.stringify(require('./packages/core/motion.js').tracks)"],cwd=root))
-for name, rows in [('think',2),('walk',2),('steps',4),('greeting',4),('sway',4),('hop',4),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4),('rest',3),('recline',2),('meal',3),('turn-right',2),('pivot',2)]:
+for name, rows in [('transfer',4),('rolling',4),('react',4),('relax',4),('think',2),('walk',2),('greeting',4),('sway',4),('hop',4),('work',3),('stance',4),('physical',4),('perform',4),('food',4),('feed',2),('emotion',4),('rest',3),('recline',2),('meal',3),('turn-right',2),('pivot',2)]:
     image = cv2.imread(str(source / (name + '.png')), cv2.IMREAD_UNCHANGED)
     height, width = image.shape[:2]
     parts = []
@@ -35,7 +35,7 @@ for name, rows in [('think',2),('walk',2),('steps',4),('greeting',4),('sway',4),
             x, y, w, h = cv2.boundingRect(alpha)
             parts.append(tile[y:y+h,x:x+w].copy())
     scale = min(409 / max(p.shape[0] for p in parts), 474 / max(p.shape[1] for p in parts))
-    if name in ('steps','greeting','sway','feed','work','meal','pivot','turn-right','think'):
+    if name in ('transfer','rolling','react','relax','greeting','sway','feed','work','meal','pivot','turn-right','think'):
         # Match the standing reference, not the height of the tallest motion.
         scale = min(scale, 404 / np.median([p.shape[0] for p in parts]))
     if name == 'recline':
@@ -54,7 +54,7 @@ for name, rows in [('think',2),('walk',2),('steps',4),('greeting',4),('sway',4),
         h,w = tile.shape[:2]
         canvas = np.zeros((512,512,4),'uint8')
         x = (512-w)//2
-        if name in ('feed','perform','meal','work','greeting','hop','think') or (name=='sway' and index<=8) or (name=='food' and index in (2,4,6,7,12,13,14,15)):
+        if name in ('react','relax','feed','perform','meal','work','greeting','hop','think') or (name=='sway' and index<=8) or (name=='food' and index in (2,4,6,7,12,13,14,15)):
             # Register the planted shoes, so a waving tail cannot pull the face sideways.
             _, shoe_x = np.where(tile[-7:, :, 3] > 160)
             x = round(246 - (int(shoe_x.min()) + int(shoe_x.max())) / 2)
@@ -119,41 +119,26 @@ def register_turn(poses, profile_at):
         poses[i] = place_face(poses[i], start + (end-start)*t*t*(3-2*t))
 
 def register_gait(poses):
-    # The two walking sheets use the same three-quarter view. Match the ink
-    # around the fringe and eyes, keeping the floor fixed during camera correction.
-    def head(frame):
-        band = frame[105:270,165:404]
-        alpha = band[:,:,3:4].astype('float32') / 255
-        rgb = band[:,:,:3]*alpha + 238*(1-alpha)
-        return cv2.cvtColor(rgb.astype('uint8'),cv2.COLOR_BGR2GRAY)
-
-    reference = head(poses[0])
-    registered = [poses[0]]
-    for frame in poses[1:]:
-        _, fit = cv2.findTransformECC(reference,head(frame),np.eye(2,3,dtype='float32'),
-                                      cv2.MOTION_TRANSLATION,(cv2.TERM_CRITERIA_COUNT|cv2.TERM_CRITERIA_EPS,50,.001))
-        dx, dy = fit[:,2]
-        floor, face_y, face_x = 472, 188, 285
-        scale = np.clip((floor-face_y)/(floor-face_y-dy),.98,1.02)
-        matrix = np.array([[scale,0,face_x-scale*(face_x+dx)],[0,scale,floor*(1-scale)]])
-        registered.append(warp_rgba(frame,matrix))
-    # Put the midpoint between the two planted shoes above the window
-    # centre. Mirroring a portrait centred on its trailing hair moves the
-    # body sideways by ~50 px even before the window has started to move.
-    return [place_face(frame, 294) for frame in registered]
+    # These sheets share a camera and a floor. Centre the face with whole-pixel
+    # translation only. A second ECC resize softened the ink on alternate steps.
+    return [place_face(frame, 294) for frame in poses]
 
 neutral=art['stance'][8]
 save('work-think',[neutral]+art['think'][1:]);save('work-feedback',art['work']+[neutral])
 # Start at the passing pose, with the weight-bearing leg under the body.
-# The opposite leg passes eight cels later. Both are safe stopping points.
-art['gait'] = register_gait(art['steps'][11:] + art['steps'][:11])
-save('inbetween-walk',sequence('inbetween-walk','gait',list(range(16))))
+# The opposite leg passes halfway through. Both are safe stopping points.
+art['gait'] = register_gait([art[sheet][index] for sheet,index in tracks['inbetween-walk']['stride']])
+save('inbetween-walk',art['gait'])
+save('relax',[neutral]+art['relax'][1:7]+[neutral]+art['relax'][8:])
+save('reactions',[neutral]+art['react'][1:])
 save('idle-front',[neutral,art['stance'][10],art['stance'][9]],2)
 # Both turns stay at three-quarter profile; a pure side view would snap
 # back toward the camera on the first moving frame.
 pivot = art['pivot']
 art['turn']=[neutral]+pivot[1:8]+art['turn-right'][4:6]+[art['gait'][0]]
-art['turn-left']=[neutral]+art['stance'][1:3]+[cv2.flip(f,1) for f in pivot[3:8]+[art['turn-right'][5],art['gait'][0]]]
+# The left-facing start is unique. Both profiles then take the same two
+# closing poses, so the leading shoe never skips a step on one side.
+art['turn-left']=[neutral]+art['stance'][1:3]+[cv2.flip(f,1) for f in art['turn'][3:]]
 for atlas,group in [('motion-turn','turn'),('motion-turn-left','turn-left')]:
     poses = art[group]
     register_turn(poses,len(poses)-3)

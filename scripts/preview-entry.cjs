@@ -20,7 +20,7 @@ app.whenReady().then(async()=>{
   // Render both directions against a fixed viewport, using the desktop route
   // and the same integer window / fractional canvas split as the native pet.
   async function preview(file,width,height,ms,compose){
-   const pages=[],delay=[],count=Math.round(ms*.03);
+   const pages=[],delay=[],count=Math.round(ms*(file==='walk-preview'?60:30)/1000);
    for(let i=0;i<count;i++){
     const t=Math.round(i*ms/count);
     const parts=await compose(t);
@@ -43,16 +43,12 @@ app.whenReady().then(async()=>{
     :await capture(direction,elapsed<motion.TURN_MS?elapsed:motion.TURN_MS+pos.elapsed,null,pos.offset);
    return [{input:await sharp(sprite).resize(300).png().toBuffer(),left:pos.x,top:0}];
   });
-  const showcase=['hum','eat','dance','dictionary','jump','sleep'];
+  const showcase=['stretch','proud','hum','curtsy','pout','surprise'];
   await preview('actions-preview',600,400,4380,async time=>{
    const parts=[];
    for(const [i,action] of showcase.entries()){
     const t=Math.max(0,time-[0,330,620,250,810,0][i]);
-    let image;
-    if(action==='dictionary'&&t>1600){
-     image=await capture('story-recover',t-1600,motion.recoveryClip(action,1600));
-    }else if(action==='sleep'&&t>2810)image=await capture('wake',t-2810);
-    else image=await capture(action,t);
+    const image=await capture(action,t);
     parts.push({input:await sharp(image).resize(200).png().toBuffer(),left:i%3*200,top:Math.floor(i/3)*200});
    }
    return parts;
@@ -66,7 +62,7 @@ app.whenReady().then(async()=>{
    }
   }
   add('idle',500);
-  add('right',600+duration(motion.clips.right));add('stop-right');add('idle',220);
+  add('stretch');add('curtsy');add('pout');add('right',600+duration(motion.clips.right));add('stop-right');add('idle',220);
   for(const id of ['hum','meal-break','eat','token-game','dictionary','waiting','think','understood'])add(id);
   add('curl',duration(motion.clips.curl)+450);add('wake');add('idle',450);
   require('node:fs').mkdirSync(path.join(__dirname,'../docs'),{recursive:true});
@@ -101,7 +97,7 @@ app.whenReady().then(async()=>{
   for(const [i,t]of [0,5035,5080,5140,5210].entries())blink.push({input:await sharp(await capture('idle',t)).resize(300,300).png().toBuffer(),left:i*300,top:0});
   await sharp({create:{width:1500,height:300,channels:4,background:'#edf1f8'}}).composite(blink).png().toFile(path.join(__dirname,'../artifacts/blink-contact.png'));
   for(const name of [...names,'stop-right','wake']){
-   const c=motion.clips[name],duration=c.times.reduce((a,b)=>a+b,0),tiles=[],count=name==='right'?32:16;
+   const c=motion.clips[name],duration=c.times.reduce((a,b)=>a+b,0),tiles=[],count=name==='right'?c.frames.length:16;
    for(let i=0;i<count;i++)tiles.push({input:await sharp(await capture(name,(name==='right'?600:0)+duration*i/count)).resize(192,192).png().toBuffer(),left:i%8*192,top:Math.floor(i/8)*192});
    await sharp({create:{width:1536,height:Math.ceil(count/8)*192,channels:4,background:'#edf1f8'}}).composite(tiles).png().toFile(path.join(__dirname,`../artifacts/${name}-runtime-contact.png`));
   }

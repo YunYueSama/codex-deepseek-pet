@@ -4,7 +4,7 @@ const root=path.join(__dirname,'..'),{clips,sample,drawing,flowPose,tracks,stopC
 const context={};vm.runInNewContext(fs.readFileSync(path.join(root,'assets/whale/pose-alignment.js'),'utf8'),context);const data=context.PetPoseAlignment;
 const { Companion }=require('../packages/core/behavior.cjs');
 test('interruptions begin on the actual displayed drawing, even between timeline slots',()=>{
- for(const action of ['dictionary','waiting','think','review','recheck','hum','meal-break','token-game','eat','sneak','wave','dance','tail-sway','sleep','curl']){
+ for(const action of ['stretch','curtsy','proud','pout','protest','sad','surprise','sorry','shock','dictionary','waiting','think','review','recheck','hum','meal-break','token-game','eat','sneak','wave','dance','tail-sway','sleep','curl']){
   const duration=clips[action].times.reduce((a,b)=>a+b,0);
   for(let at=0;at<duration;at+=5){
    let now=0;
@@ -67,15 +67,26 @@ test('feeding and turning interpolate original poses through fallback frame boun
 
 test('walking presents both swing phases and waking never flashes the skipped yawn',()=>{
  const visible=(action,ms)=>drawing(sample(action,ms),data.entries).frame;
- const gait=Array.from({length:960},(_,i)=>visible('right',600+i));
- assert.equal(new Set(gait).size,16,'a full stride should show sixteen distinct source poses');
+ const gait=Array.from({length:clips.right.duration},(_,i)=>visible('right',600+i));
+ assert.equal(new Set(gait).size,60,'a full stride needs thirty distinct leg positions per step');
  let held=0;
  for(let i=0;i<2*gait.length;i++){
-  held=gait[i%960]===gait[(i+959)%960]?held+1:1;
-  assert.ok(held<=61,'also check the hold spanning the loop seam');
+  held=gait[i%gait.length]===gait[(i+gait.length-1)%gait.length]?held+1:1;
+  assert.ok(held<=17,'also check the hold spanning the loop seam');
  }
  const wakeDuration=clips.wake.times.reduce((a,b)=>a+b,0);
  for(let t=0;t<wakeDuration;t+=5)assert.ok(![3,5].includes(visible('wake',t)),'wake must skip the hand-to-mouth yawn');
+});
+
+test('a 60 Hz display visits each walking pose once regardless of the starting refresh',()=>{
+ for(const offset of [0,1.5,8.2,8.45,10.5,16]){
+  let prev;
+  for(let i=0;i<121;i++){
+   const frame=drawing(sample('right',600+offset+i*1000/60),data.entries).frame;
+   if(i)assert.equal(frame,(prev+1)%60,`offset ${offset} ms at refresh ${i}`);
+   prev=frame;
+  }
+ }
 });
 
 test('both turns share the exact idle drawing and the first walking drawing at their seams',async()=>{
@@ -90,7 +101,8 @@ test('both turns share the exact idle drawing and the first walking drawing at t
   assert.equal(p.flip,false);
   assert.ok((await cell(p.atlas,p.frame,4)).equals(neutral),'turn must begin with the visible idle pose');
   assert.ok((await cell(stop.atlas,stop.frame,4)).equals(await cell('inbetween-walk',0,4,direction==='left')),'turn must meet the actual gait');
-  const odd=sample('stop-'+direction,0,false,stopClip(direction,600+480));
-  assert.ok((await cell(odd.atlas,drawing(odd,data.entries).frame,4)).equals(await cell('inbetween-walk',16,4,direction==='left')),'the last planted foot must not switch on odd routes');
+  const odd=sample('stop-'+direction,0,false,stopClip(direction,600+500));
+  const passing=drawing(sample(direction,600+500),data.entries);
+  assert.ok((await cell(odd.atlas,drawing(odd,data.entries).frame,4)).equals(await cell('inbetween-walk',passing.frame,4,direction==='left')),'the last planted foot must not switch on odd routes');
  }
 });

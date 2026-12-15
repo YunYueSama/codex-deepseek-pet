@@ -32,7 +32,7 @@ test('ten minute company rhythm mixes short gestures and eligible performances w
  for(let i=0;i<600;i++){advance(1000);brain.context({idleSeconds:0});brain.tick();if(last!==brain.revision&&brain.action!=='idle'){
    events.push(brain.action);if(lastEnd!==null)gaps.push(brain.started-lastEnd);lastEnd=brain.until;
   }last=brain.revision;}
- assert.ok(events.length>=40&&events.length<=75,`${events.length} autonomous actions in ten minutes`);
+ assert.ok(events.length>=65&&events.length<=95,`${events.length} autonomous actions in ten minutes`);
  assert.ok(gaps.every(ms=>ms>=TIMING.idlePauseMin-1000),`shortest pause ${Math.min(...gaps)}ms`);
  assert.ok(new Set(events).size>=6);assert.ok(events.every(a=>!['sleep','curl','drag','fall','land','left','right'].includes(a)));
 });
@@ -43,7 +43,25 @@ test('expressive idle needs context and quiet/fullscreen suppresses autonomous m
  brain.setMode('company');brain.context({fullscreen:true});advance(60000);brain.tick();assert.equal(brain.action,'idle');
 });
 
-test('stories start within 15-25 seconds, rotate after three to five minutes and respect a ten-minute per-story cooldown',()=>{
+test('work sessions mix quiet activities and give the same gesture time to cool down',()=>{
+ let now=0,seed=372;
+ const brain=new Companion({now:()=>now,random:()=>((seed=seed*16807%2147483647)/2147483647)});
+ const seen=[],last=new Map();
+ for(;now<600000;now+=100){
+  if(now%3000===0)brain.context({category:'code'});
+  const before=brain.revision,{action}=brain.tick();
+  if(before===brain.revision||['idle','story-recover'].includes(action))continue;
+  if(['review','think','dictionary','stretch','curtsy'].includes(action)){
+   if(last.has(action))assert.ok(now-last.get(action)>=45000,action+' repeats too soon');
+   last.set(action,now);
+  }
+  seen.push(action);
+ }
+ assert.ok(last.size>=3,'coding should not force a single repeated review');
+ assert.ok(seen.some(a=>['token-game','meal-break'].includes(a)));
+ assert.ok(!seen.some(a=>['jump','dance','hum'].includes(a)));
+});
+test('stories start within 15-25 seconds, rotate and respect individual cooldowns',()=>{
  const {brain,advance}=setup();brain.category='media';
  assert.ok(brain.nextStory-brain.now()>=15000&&brain.nextStory-brain.now()<=25000);
  advance(brain.nextStory-brain.now()+1);brain.tick();assert.equal(brain.action,'hum');

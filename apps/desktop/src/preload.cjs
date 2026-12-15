@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('petApi', {
   ready: () => ipcRenderer.send('pet:ready'),
   onState: cb => subscribe('pet:state', cb), onHitPoint: cb => subscribe('pet:hit-point', cb),
   onKinetics: cb => subscribe('pet:kinetics', cb),
-  onWalkOffset: cb => subscribe('pet:walk-offset', cb),
+  onTab: cb=>subscribe('companion:tab',cb),
   onPreview: cb=>subscribe('companion:preview',cb),
   onChatDelta: cb => subscribe('companion:delta', cb),
   onSettings: cb => subscribe('pet:settings', cb), onNotice: cb => subscribe('pet:notice', cb),

@@ -45,7 +45,9 @@ test('every packaged pose matches idle hair brightness, with stable height for s
    const value=blue.sort((a,b)=>a-b)[Math.floor(blue.length/2)];
    idle??={value,height};
    assert.ok(Math.abs(value-idle.value)<=.035,id+' hair brightness drift '+(value-idle.value).toFixed(3));
-   if(standing.has(name)){
+   // The apology bow and curtsy lower the head while both shoes stay planted.
+   if(name==='reactions'||name==='relax')assert.ok(Math.abs(base-235)<=2,id+' moved off the floor');
+   if(standing.has(name)||(name==='reactions'&&frame!==15)||(name==='relax'&&frame<12)){
     assert.ok(Math.abs(height-idle.height)<=5,id+' standing height '+height+' vs '+idle.height);
     assert.ok(Math.abs(base-235)<=2,id+' moved off the floor');
    }

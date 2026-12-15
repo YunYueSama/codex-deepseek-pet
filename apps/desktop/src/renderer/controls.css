@@ -1,0 +1,34 @@
+@import url('fonts.css');
+:root {
+  color-scheme:light;
+  --ink:#172a48;
+  --text:#263953;
+  --muted:#50617a;
+  --blue:#2e59a2;
+  --wash:#edf3fb;
+  --paper:#fff;
+  --panel:#f3f6fb;
+  --rule:#dfe6f1;
+  --outline:#c3cfe0;
+  --danger:#943d39;
+  font:15px/1.6 "Noto Serif SC","思源宋体",serif;
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+  font-synthesis:none;
+}
+* { box-sizing:border-box }
+body,h1,h2,p { margin:0 }
+button,input,textarea { color:inherit;font:inherit }
+button { display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;padding:0 15px;
+  min-height:42px;border-radius:9px;border:1px solid var(--outline);background:var(--paper);white-space:nowrap;
+  transition:background-color .14s,border-color .14s,transform .14s }
+button:hover { background:var(--wash);border-color:#98b0d1 }
+button:active { transform:translateY(1px) }
+button:disabled { cursor:default;color:var(--muted);background:var(--panel) }
+button.primary:not(:disabled) { color:white;background:var(--ink);border-color:var(--ink) }
+button.primary:hover:not(:disabled) { background:var(--blue);border-color:var(--blue) }
+:focus-visible { outline:2px solid var(--blue);outline-offset:3px }
+svg { width:19px;height:19px;flex:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.65;fill:none }
+small { font-size:13px;color:var(--muted) }
+[hidden] { display:none !important }
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}

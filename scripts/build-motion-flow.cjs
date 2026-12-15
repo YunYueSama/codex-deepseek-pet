@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
-const root=path.join(__dirname,'..'),{clips,tracks,recoveryClip}=require('../packages/core/motion.js');
+const root=path.join(__dirname,'..'),{STEP_PX,clips,tracks,recoveryClip}=require('../packages/core/motion.js');
 fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
 const inputs=Object.values(clips).filter(c=>c.atlas!=='legacy'&&c.frames.length>1&&(!tracks[c.atlas]||c.atlas==='inbetween-sleep'));
 for(const [id,c] of Object.entries(clips)){
@@ -10,7 +10,11 @@ for(const [id,c] of Object.entries(clips)){
 }
 for(const [atlas,{anchors,slots,otherFoot}] of Object.entries(tracks)){
  const frames=anchors.map(i=>slots[i%slots.length]);
- inputs.push({atlas,frames,loop:false});
+ // Walking follows a known stride. Tracking the face here would make the
+ // supporting shoe slide between cels, especially at the loop boundary.
+ const group={atlas,frames,loop:false};
+ if(atlas===clips.right.atlas)group.travel=2*STEP_PX/300/slots.length;
+ inputs.push(group);
  if(otherFoot!==undefined)inputs.push({atlas,frames:[frames.at(-2),otherFoot],loop:false});
 }
 for(const c of Object.values(clips)){

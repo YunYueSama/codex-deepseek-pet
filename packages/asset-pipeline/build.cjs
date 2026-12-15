@@ -2,7 +2,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const sharp = require('sharp');
-const { clips, atlasNames, tracks, flowPose } = require('../../packages/core/motion.js');
+const { clips, atlasNames, tracks, flowPose, sample, drawing } = require('../../packages/core/motion.js');
+const gallery = require('../core/gallery.js');
 const root = path.resolve(__dirname, '../..'), dir = path.join(root,'assets/whale'), out = path.join(dir,'v4');
 const sizes = [192,256,512];
 function original(atlas, frame) {
@@ -28,6 +29,20 @@ function metrics(data, size) {
   }
   if(!mass||!samples)throw Error('空角色帧');
   return {mask,quality:{sharpness:Math.round(squares/samples-(sum/samples)**2),foot,centerX:Math.round(moment/mass)}};
+}
+async function buildGallery(manifest){
+  require('../../assets/whale/pose-alignment.js');
+  const size=192,parts=[];
+  for(const [index,[command,,time,action=command]] of gallery.entries()){
+    const pose=sample(action,time),{frame}=drawing(pose,globalThis.PetPoseAlignment.entries);
+    const {columns,frames}=manifest.atlases[pose.atlas],i=frames.indexOf(frame);
+    if(i<0)throw Error('Missing gallery pose: '+command);
+    const input=await sharp(path.join(out,pose.atlas+'-192.webp'))
+      .extract({left:i%columns*size,top:Math.floor(i/columns)*size,width:size,height:size}).png().toBuffer();
+    parts.push({input,left:index*size,top:0});
+  }
+  await sharp({create:{width:size*parts.length,height:size,channels:4,background:'#00000000'}})
+    .composite(parts).webp({lossless:true}).toFile(path.join(out,'gallery.webp'));
 }
 async function build(){
   await fs.mkdir(out,{recursive:true});
@@ -63,6 +78,7 @@ async function build(){
   for(const [id,c] of Object.entries(clips)){
     manifest.clips[id]={frames:c.frames.map(f=>original(c.atlas,f)),times:c.times,loop:c.loop,hold:c.hold,stages:c.stages||[]};
   }
+  await buildGallery(manifest);
   await fs.writeFile(path.join(out,'hitmasks.bin'),Buffer.concat(masks));
   await fs.writeFile(path.join(out,'manifest.v4.json'),JSON.stringify(manifest));
   await fs.mkdir(path.join(root,'artifacts'),{recursive:true});

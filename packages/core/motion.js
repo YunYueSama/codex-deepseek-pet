@@ -2,15 +2,25 @@
 (function(root,factory){const value=factory();if(typeof module==='object')module.exports=value;else root.PetMotion=value;})(globalThis,function(){
  'use strict';
  const seq=(start,count=8)=>Array.from({length:count},(_,i)=>start+i);
- const TURN_MS=600;
+ const TURN_MS=600,STEP_PX=40;
  function clip(atlas,frames,ms,loop=false,hold=false){
   const times=Array.isArray(ms)?ms:frames.map(()=>ms);
   return {atlas,frames,times,duration:times.reduce((sum,value)=>sum+value,0),loop,hold};
  }
- const flowAtlases=new Set(['motion-turn-left','motion-turn','inbetween-walk','dense-wave','dense-eat','story-hum','inbetween-jump','inbetween-sleep','dense-dance','dense-sneak','dense-idle','story-meal','story-token','story-tail','actions','expressions','work-think','work-feedback']);
+ // Arm and skirt source drawings. The build draws both feet at every gait sample.
+ const run=(sheet,...indices)=>indices.map(index=>[sheet,index]);
+ const stride=[
+  ...run('transfer',9,10,11,12),...run('rolling',8,9,10,11,12,13,14,15),...run('transfer',0,1),
+  ...run('transfer',2,3,4,5,6,7),...run('rolling',0,1,2,3,4,5,6,7)
+ ];
+ // Fractional boundaries keep all 60 poses equally spaced, even when a
+ // refresh lands close to the midpoint of two drawings.
+ const gaitFrames=seq(0,60);
+ const gaitTimes=gaitFrames.map(i=>(i+1)*1000/60-i*1000/60);
+ const react=(frames,times)=>clip('reactions',frames,times);
  const clips={
   idle:clip('idle-front',[0],1000,true),
-  right:clip('inbetween-walk',seq(0,32),30,true),
+  right:clip('inbetween-walk',gaitFrames,gaitTimes,true),
   'stop-right':clip('motion-turn',seq(0,9).reverse(),[48,48,48,48,48,48,48,42,42]),
   'stop-left':clip('motion-turn-left',seq(0,9).reverse(),[48,48,48,48,48,48,48,42,42]),
   drag:clip('inbetween-jump',[13],100,false,true),
@@ -18,15 +28,19 @@
   shift:clip('dense-idle',[0,3,6,8,6,3,0],[95,95,110,145,115,95,80]),
   settle:clip('dense-idle',[0,3,6,3,0],[110,135,165,105,95]),
   breathe:clip('idle-front',[0],1100),
-  stretch:clip('dense-idle',[20,23,25,28,31],[135,160,235,160,95]),
+  stretch:clip('relax',seq(0,8),[65,130,105,350,135,110,165,90]),
+  curtsy:clip('relax',[0,8,9,10,11,12,13,14,15,0],[60,95,150,100,120,100,210,120,145,75]),
   hungry:clip('actions',[0,6,6,0],240),
   'story-recover':clip('idle-front',[0],100),
   review:clip('work-feedback',[12,11,8,9,8],[110,150,265,300,220],false,true),
-  proud:clip('actions',[0,4,4,0],350),protest:clip('actions',[0,8,8,4,0],180),
-  sad:clip('actions',[0,9,9,0],450),surprise:clip('actions',[0,14,14,0],180,false,true),
+  proud:react([0,1,2,3,3,2,1,0],[65,120,105,290,150,100,110,70]),
+  protest:react([0,5,6,7,6,5,0],[65,110,90,210,100,110,70]),
+  sad:react([0,12,13,14,14,13,12,0],[65,125,170,260,180,145,125,75]),
+  surprise:react([0,8,9,10,11,11,10,9,8,0],[55,75,85,95,180,140,95,110,100,65]),
   peek:clip('legacy',[16,17,17,18,19,0],[180,220,350,180,220,180]),
-  shock:clip('legacy',[0,25,25,14,0],190),pout:clip('legacy',[0,8,26,26,4,0],230),
-  sorry:clip('legacy',[0,9,27,27,0],300),
+  shock:react([0,8,9,10,10,9,8,0],[55,70,70,160,135,100,120,80]),
+  pout:react([0,4,5,6,7,7,6,5,4,0],[60,90,100,95,220,170,115,100,85,60]),
+  sorry:react([0,12,13,14,15,15,14,13,12,0],[60,75,110,115,220,140,110,100,80,55]),
  };
  clips.left=clips.right;
  // 每个阶段同时定义姿势与停留时间；不再把两个批次按奇偶机械交错。
@@ -89,7 +103,7 @@
  // 保留被打断时相邻两张画之间的进度。回撤先走完当前这一小段，
  // 否则仅复制时间格编号会在松手时闪回上一张画。
  const workEnd={think:[6,7,0],dictionary:[3,0,12],waiting:[5,4,12],recheck:[11,12],review:[11,12]};
- const gestures=new Set(['hum','meal-break','token-game','eat','sneak','satisfied','wave','happy','dance','tail-sway','shift','settle','stretch','understood']);
+ const gestures=new Set(['hum','meal-break','token-game','eat','sneak','satisfied','wave','happy','dance','tail-sway','shift','settle','stretch','curtsy','understood','proud','protest','sad','surprise','shock','pout','sorry']);
  function recoveryClip(action,elapsed){
   const c=clips[action],sleeping=action==='sleep'||action==='curl';
   if(!sleeping&&!workEnd[action]&&!gestures.has(action))return null;
@@ -131,6 +145,15 @@
   const to=Math.round(gait/step)*step,settle=Math.abs(to-gait)*.75;
   return {...c,gait,to,settle,duration:c.duration+settle};
  }
+ // Native bounds and the canvas must use the same easing curve. During
+ // the turn the window is stationary. Then speed ramps up and down linearly.
+ function walkPosition({start,target,gaitMs,duration},elapsed){
+  const ramp=duration-TURN_MS-gaitMs;
+  const t=Math.min(duration,Math.max(TURN_MS,elapsed))-TURN_MS;
+  const remaining=gaitMs+ramp-t;
+  const phase=t<ramp?t*t/(2*ramp):remaining<ramp?gaitMs-remaining*remaining/(2*ramp):t-ramp/2;
+  return {elapsed:phase,travel:(target-start)*phase/gaitMs};
+ }
  function sample(action,elapsed,reduced=false,recovery=null){
   const walking=action==='left'||action==='right';
   const stopping=action==='stop-left'||action==='stop-right';
@@ -155,14 +178,16 @@
   let t=Math.max(0,Number.isFinite(elapsed)?elapsed:0);
   if(!c.loop&&!c.hold&&t>=duration)return sample('idle',t-duration,reduced);
   if(reduced)t=0;else if(c.loop)t%=duration;else t=Math.min(t,duration-1);
-  let index=0;while(index<c.times.length-1&&t>=c.times[index]){t-=c.times[index];index++;}
+  let index=0,start=0;
+  while(index<c.times.length-1&&t>=start+c.times[index])start+=c.times[index++];
+  t-=start;
   const rawAtlas=c.atlas,rawFrame=c.frames[index],rawNext=c.frames[index+1]??(c.loop?c.frames[0]:rawFrame);
   let atlas=rawAtlas,frame=rawFrame,nextAtlas=rawAtlas,nextFrame=rawNext;
   if(rawAtlas==='legacy'){
    atlas=rawFrame>=16?'expressions':'actions';frame=rawFrame%16;
    nextAtlas=rawNext>=16?'expressions':'actions';nextFrame=rawNext%16;
   }
-  let flow=!reduced&&flowAtlases.has(atlas)&&nextAtlas===atlas&&nextFrame!==frame?{nextFrame,frameMix:t/c.times[index]}:{};
+  let flow=!reduced&&nextAtlas===atlas&&nextFrame!==frame?{nextFrame,frameMix:t/c.times[index]}:{};
   if(!reduced&&index===0&&c.lead){
    const {nextFrame,mix,reverse}=c.lead;
    flow={nextFrame,frameMix:mix+((reverse?0:1)-mix)*t/c.times[0]};
@@ -175,7 +200,7 @@
   const jumpPhase=Math.max(0,Math.min(1,(elapsed-air.start)/(air.end-air.start)));
   const breath=!reduced&&action==='breathe'?Math.sin(Math.PI*Math.min(1,Math.max(0,elapsed/duration)))**2:0;
   return {atlas,frame,...flow,...(stopping&&c.to%clips.right.duration>0?{otherFoot:true}:{}),columns:atlas==='idle-front'?2:['motion-basic','motion-extra'].includes(atlas)?8:4,flip:action==='left',walking,blink:!reduced&&atlas==='idle-front'?blinkAt(elapsed):0,
-   x:0,y:reduced?0:action==='jump'?(jumpPhase>0&&jumpPhase<1?-Math.sin(jumpPhase*Math.PI)*42:0):walking?-1.5*Math.sin(elapsed/duration*Math.PI*2)**2:breath?-1.2*breath:0,
+   x:0,y:reduced?0:action==='jump'?(jumpPhase>0&&jumpPhase<1?-Math.sin(jumpPhase*Math.PI)*42:0):breath?-1.2*breath:0,
    scaleX:1+squash,scaleY:1-squash,rotation:0,index,duration};
  }
  // 只衔接重心、倾角和形变；原画保持单层实像，避免交叉淡化造成双轮廓。
@@ -206,11 +231,11 @@
  }
  // 部分旧编号从 1 开始，首姿仍需准确落在共用站姿上。
  for(const name of ['dense-wave','dense-dance','story-tail'])tracks[name].anchors[0]=1;
- tracks['inbetween-walk']=track(clips.right.frames,16,true);
+ tracks['inbetween-walk']={...track(gaitFrames,gaitFrames.length,true),stride};
  const turnSlots=seq(0,33).map(i=>i%4===0?i/4:9+Math.floor(i/4)*3+i%4-1);
- tracks['motion-turn']=track(turnSlots,11);
- tracks['motion-turn-left']=track(turnSlots,10);
- for(const name of ['motion-turn','motion-turn-left'])tracks[name].otherFoot=turnSlots.length;
+ for(const name of ['motion-turn','motion-turn-left']){
+  tracks[name]={...track(turnSlots,11),otherFoot:turnSlots.length};
+ }
  tracks['inbetween-jump']={slots:clips.jump.frames,anchors:[0,1,2,3,4,5,6,8,9,10,12,13,14,15,18,22],loop:false};
  tracks['inbetween-sleep']=track(clips.sleep.frames,clips.sleep.frames.length);
  function flowPose(p){
@@ -243,5 +268,5 @@
   return {frame:later?q.nextFrame:q.frame,angle,
    x:.5+t*dx-(c*x-s*y),y:.5+t*dy-(s*x+c*y)};
  }
- return {TURN_MS,clips,sample,blinkAt,transition,recoveryClip,stopClip,atlasNames,tracks,flowPose,drawing};
+ return {TURN_MS,STEP_PX,clips,walkPosition,sample,blinkAt,transition,recoveryClip,stopClip,atlasNames,tracks,flowPose,drawing};
 });

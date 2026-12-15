@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'">
+  <title>桌宠菜单</title>
+  <link rel="stylesheet" href="controls.css">
+  <link rel="stylesheet" href="quick-menu.css">
+</head>
+<body>
+  <main role="menu" aria-label="大肥鱼">
+    <button id="open" role="menuitem" data-id="company" aria-label="打开控制台">
+      <img src="../../../../build/icon.png" alt="">
+      <span>大肥鱼<small id="mode"></small></span>
+      <span class="open-label">控制台</span>
+    </button>
+    <div class="shortcuts" role="group" aria-label="互动"></div>
+  </main>
+  <script src="icons.js"></script>
+  <script src="quick-menu.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+body{padding:9px;background:transparent;user-select:none}
+main{max-height:calc(100vh - 18px);overflow-y:auto;scrollbar-width:thin;padding:8px;background:var(--paper);border:1px solid var(--rule);border-radius:18px;box-shadow:0 3px 10px #12284d26}
+button{width:100%;justify-content:flex-start;border:0;min-height:41px;padding:0 12px;gap:12px;background:transparent;font-size:14px}
+button:focus-visible{outline-offset:-2px}
+button svg{width:17px;height:17px;color:var(--muted)}
+#open{padding:6px;gap:10px;font-size:17px;text-align:left;line-height:1.5}
+#open img{width:45px;height:45px}
+#mode{display:block;font-size:12px}
+.open-label{margin-left:auto;color:var(--blue);font-size:13px}
+#open svg{margin-left:-7px}
+.shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--panel);border-radius:10px;margin:7px 0 0}
+.shortcuts button{padding:8px 0;gap:4px;flex-direction:column;font-size:13px}
+.shortcuts svg{color:var(--blue);width:20px;height:20px}
+hr{height:1px;margin:6px 7px;background:var(--rule);border:none}
+button[aria-checked]::after{content:"";margin-left:auto;background:#c7d0de;border-radius:9px;width:30px;height:17px;border:2px solid #c7d0de;box-sizing:border-box}
+button[aria-checked]{position:relative}
+button[aria-checked]::before{position:absolute;content:"";right:27px;width:13px;height:13px;border-radius:50%;background:white}
+button[aria-checked=true]::after{background:var(--ink);border-color:var(--ink)}
+button[aria-checked=true]::before{right:14px}
+button[data-id=through] small{font:12px "Segoe UI",sans-serif;color:var(--muted)}
+button[data-id=quit]:hover{color:var(--danger);background:#fef1ef}

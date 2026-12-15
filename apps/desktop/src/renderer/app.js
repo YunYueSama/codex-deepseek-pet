@@ -4,7 +4,7 @@ const bubble=document.querySelector('#bubble'),motionPreference=matchMedia('(pre
 let state={action:'idle',started:Date.now(),until:0,message:''},settings={},pointer=null,down=null,clickTimer=null;
 let lastHit=false,lastClick=0,lastFrameAt=0,lastDraw='',nextFrameAt=0;
 let kinetics={vx:0,vy:0},kineticsAt=0,sway=0,stretch=0;
-let walkOffset=0,walkClock=null;
+let lastTravel=0;
 let assetsReady=false,lastPose=null,paintedHit=null;
 function loadError(){bubble.textContent='角色素材无法加载，请从托盘退出后重新打开。';bubble.classList.add('visible');}
 const cache=new AtlasCache(loadError);
@@ -13,7 +13,12 @@ let poseKey='',transitionFrom=null,transitionAt=0;
 function resizeCanvas(){
  const width=300*(settings.scale??1),pixels=Math.max(1,Math.round(width*devicePixelRatio));
  cache.choose(pixels);
- canvas.style.width=`${width}px`;canvas.style.height=`${width}px`;canvas.style.bottom=`${width*8/300}px`;
+ canvas.style.width=`${width}px`;canvas.style.height=`${width}px`;
+ // Align the canvas edge to the physical pixel grid. Keep the subpixel part
+ // of a step inside the single drawImage transform, never on a CSS layer.
+ const snap=css=>Math.round(css*devicePixelRatio)/devicePixelRatio;
+ canvas.style.left=snap((innerWidth-width)/2)+'px';
+ canvas.style.top=snap(innerHeight-width-width*8/300)+'px';
  if(canvas.width!==pixels||canvas.height!==pixels){canvas.width=pixels;canvas.height=pixels;}
  ctx.setTransform(pixels/600,0,0,pixels/600,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';lastDraw='';
 }
@@ -27,8 +32,7 @@ loadAssets().catch(loadError);
 function paint(p,alpha=1){
  const sprite=PetMotion.drawing(p,PetPoseAlignment.entries);
  const bitmap=cache.bitmap(p.atlas,sprite.frame);if(!bitmap)return;
- const grid=canvas.width/600;
- const px=Math.round(300*grid)/grid+p.x,py=Math.round(560*grid)/grid+p.y;
+ const px=300+p.x,py=560+p.y;
  ctx.save();ctx.globalAlpha=alpha;ctx.translate(px,py);ctx.rotate(p.rotation);ctx.scale((p.flip?-1:1)*p.scaleX,p.scaleY);
  ctx.translate(-300+sprite.x*600,-560+sprite.y*600);ctx.rotate(sprite.angle);
  ctx.drawImage(bitmap,0,0,600,600);
@@ -46,15 +50,20 @@ function draw(now){
  if(document.hidden||!assetsReady){nextFrameAt=now;return;}
  if(now<nextFrameAt-1)return;
  const interval=reduced?250:1000/60;
- nextFrameAt+=interval;if(nextFrameAt<now-interval)nextFrameAt=now+interval;
+ const frameAt=nextFrameAt&&now-nextFrameAt<interval?nextFrameAt:now;
+ nextFrameAt=frameAt+interval;
  const dt=Math.min(.1,(now-lastFrameAt)/1000);lastFrameAt=now;
  const clock=Date.now();
  let elapsed=clock-state.started,offset=0;
- if(walkClock&&walkClock.started===state.started){
-  // 窗口只接受整数坐标。用同一个步态进度补齐小数位以及两次位置通知之间的移动。
-  const ahead=Math.min(walkClock.limit-walkClock.elapsed,Math.max(0,Math.min(32,clock-walkClock.at))*walkClock.rate);
-  elapsed=PetMotion.TURN_MS+walkClock.elapsed+ahead;
-  offset=walkOffset+ahead*walkClock.velocity;
+ if(state.route){
+  // 位置消息和 Windows 移窗可能错开一次刷新。按画面时钟求出鞋的桌面坐标，
+  // 再减去当前可见窗口的实际位置，避免同一段路走两遍。
+  elapsed=performance.timeOrigin+frameAt-state.started;
+  if(elapsed>=PetMotion.TURN_MS){
+   const pos=PetMotion.walkPosition(state.route,elapsed);
+   elapsed=PetMotion.TURN_MS+pos.elapsed;
+   offset=state.route.start+pos.travel-window.screenX;
+  }
  }
  let pose=PetMotion.sample(state.action,elapsed,reduced,state.recovery);
  cache.current=pose.atlas;
@@ -71,11 +80,11 @@ function draw(now){
  if(!reduced){pose.rotation+=sway;pose.scaleY+=stretch;pose.scaleX-=stretch*.5;}
  if(!reduced)pose=PetMotion.transition(transitionFrom,pose,now-transitionAt);
  // 窗口坐标只能是整数；在画布补上未满一像素的路程，使低速散步连续移动。
- if(pose.walking)pose.x+=offset*2/Math.max(.01,settings.scale??1);
+ const travel=pose.walking?offset*2/Math.max(.01,settings.scale??1):0;
  // 原画异步切到高分辨率后，静止姿势也需要重新绘制一次。
- if(lastDraw!==group||!samePose(lastPose,pose)){lastDraw=group;ctx.clearRect(0,0,600,600);
+ if(lastDraw!==group||!samePose(lastPose,pose)||travel!==lastTravel){lastDraw=group;ctx.clearRect(0,0,600,600);
   // 每帧只绘制一个实像；动作过渡不再叠加前后两张角色，以免留下双轮廓残影。
-  paint(pose);lastPose=pose;updateHit();
+  paint(travel?{...pose,x:pose.x+travel}:pose);lastPose=pose;lastTravel=travel;updateHit();
  }
  bubble.classList.toggle('visible',Boolean(state.message)&&Date.now()<state.until);
 }
@@ -92,10 +101,8 @@ function updateHit(){
 }
 api?.onHitPoint(p=>{pointer={x:p.localX,y:p.localY};updateHit();});
 api?.onKinetics(value=>{kinetics=value;kineticsAt=performance.now();});
-api?.onWalkOffset(value=>{walkOffset=value.offset;walkClock=value;});
 api?.onState(value=>{
  state=value;bubble.textContent=value.message;lastDraw='';
- if(value.action!=='left'&&value.action!=='right'){walkClock=null;walkOffset=0;}
  if(assetsReady){
   const first=PetMotion.sample(value.action,0,false,value.recovery);
   cache.ensure(first.atlas);

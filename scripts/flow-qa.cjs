@@ -15,8 +15,10 @@ else{
   await sharp({create:{width:1800,height:900,channels:4,background:'#edf1f8'}}).composite(parts).png().toFile(path.join(out,'walk-transitions.png'));
   const continuity=await pet.webContents.executeJavaScript(`(()=>{
    const result={};for(const smooth of [false,true]){let previous=null;const changes=[];
-    for(let i=0;i<116;i++){
-     const p=PetMotion.sample('right',600+i*1000/60);p.scaleX=p.scaleY=1;p.y=0;
+    // Start at the turn. Only the turn still has fewer drawings than
+    // refreshes. Check steady walking independently across two full loops.
+    for(let i=0;i<156;i++){
+     const p=PetMotion.sample('right',i*1000/60);p.scaleX=p.scaleY=1;p.y=0;
      if(!smooth){const q=PetMotion.flowPose(p);p.frame=q.frameMix>=.5?q.nextFrame:q.frame;delete p.nextFrame;delete p.frameMix;}
      ctx.clearRect(0,0,600,600);paint(p);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
      if(previous){let difference=0;for(let k=0;k<pixels.length;k+=4)for(let c=0;c<3;c++)difference+=Math.abs(pixels[k+c]*pixels[k+3]/255-previous[k+c]*previous[k+3]/255);changes.push(difference/(pixels.length/4*3));}previous=pixels;
@@ -26,6 +28,30 @@ else{
   })()`);
   assert.ok(continuity.interpolated.held<continuity.original.held,'interpolation must replace held pictures with intermediate motion');
   assert.ok(continuity.interpolated.p95<continuity.original.p95,'interpolation must reduce high frame-to-frame jumps');
+  const walking=continuity.interpolated.changes.slice(36);
+  assert.equal(walking.length,119);
+  assert.ok(walking.every(v=>v>.001),'no frozen 60 Hz gait frames including the loop boundary');
+  const soles=await pet.webContents.executeJavaScript(`(()=>{
+   const result=[];
+   for(const direction of ['left','right']){
+    for(const mid of [500,1000]){
+     const foot=[];
+     for(let t=mid-130;t<=mid+130;t+=1000/120){
+      const p=PetMotion.sample(direction,PetMotion.TURN_MS+t);
+      p.x+=(direction==='right'?1:-1)*(t-mid)*PetMotion.STEP_PX*2/500;
+      ctx.clearRect(0,0,600,600);paint(p);
+      const w=canvas.width,d=ctx.getImageData(0,Math.floor(w*469/512),w,Math.ceil(w*4/512)).data;
+      let ink=0,moment=0;
+      for(let j=3;j<d.length;j+=4){ink+=d[j];moment+=d[j]*(Math.floor(j/4)%w);}
+      if(!ink)throw Error('Sole lost contact on '+direction);
+      foot.push(moment/ink*300/w);
+     }
+     result.push({direction,mid,drift:Math.max(...foot)-Math.min(...foot)});
+    }
+   }
+   return result;
+  })()`);
+  assert.ok(soles.every(f=>f.drift<2),'visible sole must stay planted: '+JSON.stringify(soles));
   const hit=await pet.webContents.executeJavaScript(`(()=>{
    let checked=0,mismatched=0;for(const action of ['right','left'])for(const at of [795,825]){
     const p=PetMotion.sample(action,at);p.scaleX=p.scaleY=1;p.y=0;ctx.clearRect(0,0,600,600);paint(p);
@@ -67,6 +93,6 @@ else{
   assert.ok(integrity.landingStretch<=.025,'landing should only compress slightly');
   assert.ok(integrity.maxStretch<.00001,'showcase poses retain their original dimensions');
   assert.equal(integrity.mismatches,0,'rendered ink must match a rigid copy of the original drawing');
-  fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({...state,continuity,hit,integrity},null,2));console.log({continuity:Object.fromEntries(Object.entries(continuity).map(([name,v])=>[name,{held:v.held,p95:v.p95,max:v.max}])),hit,integrity});
+  fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({...state,continuity,soles,hit,integrity},null,2));console.log({continuity:Object.fromEntries(Object.entries(continuity).map(([name,v])=>[name,{held:v.held,p95:v.p95,max:v.max}])),soles,hit,integrity});
  }catch(e){console.error(e);process.exitCode=1;}finally{app.once('will-quit',()=>app.exit(process.exitCode||0));app.quit();}});
 }

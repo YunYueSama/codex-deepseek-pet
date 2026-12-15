@@ -9,7 +9,7 @@ test('turn frames have intact transparent margins without fragments from adjacen
   if(x<12||x>499||y<12||y>499)assert.equal(png.data[((Math.floor(frame/4)*512+y)*png.width+frame%4*512+x)*4+3],0);
  }
 });
-for(const name of ['actions','expressions','motion-idle','motion-walk'])test(`${name} atlas has populated true-alpha cells`,()=>{
+for(const name of ['actions','expressions','motion-idle','motion-walk','relax','reactions'])test(`${name} atlas has populated true-alpha cells`,()=>{
  const count=name==='motion-walk'?32:16;
  const png=PNG.sync.read(fs.readFileSync(path.join(root,'assets/whale',name+'.png')));assert.equal(png.width,2048);assert.equal(png.height,count/4*512);
  for(let cell=0;cell<count;cell++){let opaque=0,zero=0;for(let y=0;y<512;y++)for(let x=0;x<512;x++){

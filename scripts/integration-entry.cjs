@@ -27,7 +27,55 @@ app.whenReady().then(async()=>{
   return {count,loaded:cache.groups.size,maskBytes:cache.mask.length};
  })()`);
  assert.ok(cacheCheck.count>200);assert.equal(cacheCheck.maskBytes,cacheCheck.count*512);
- const errors=[];for(const w of [pet,panel])w.webContents.on('console-message',(_e,level,message)=>{if(level>=3)errors.push(message);});
+ const errors=[];
+ function watchErrors(win){
+  win.webContents.on('console-message',event=>{
+   if(event.level==='error')errors.push(event.sourceId+':'+event.lineNumber+' '+event.message);
+  });
+ }
+ watchErrors(pet);watchErrors(panel);
+ async function quickMenu(){
+  await pet.webContents.executeJavaScript("document.querySelector('#pet').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));true;");
+  const menu=await wait(()=>BrowserWindow.getAllWindows().find(w=>w.isVisible()&&w.webContents.getURL().endsWith('quick-menu.html')));
+  watchErrors(menu);
+  await wait(()=>menu.webContents.executeJavaScript("!!document.querySelector('[data-id=quit]')"));
+  const b=menu.getBounds(),area=screen.getDisplayMatching(b).workArea;
+  assert.ok(b.x>=area.x && b.y>=area.y && b.x+b.width<=area.x+area.width && b.y+b.height<=area.y+area.height);
+  return menu;
+ }
+ const snapshot=async(win,name)=>{
+  await win.webContents.executeJavaScript('document.fonts.ready.then(()=>true)');
+  await sleep(180);
+  fs.writeFileSync(path.join(__dirname,'../docs/'+name+'.png'),(await win.webContents.capturePage()).toPNG());
+ };
+ await snapshot(panel,'console-home');
+ let menu=await quickMenu();
+ await snapshot(menu,'quick-menu');
+ assert.equal(await menu.webContents.executeJavaScript('typeof window.petApi'),'undefined');
+ menu.webContents.sendInputEvent({type:'keyDown',keyCode:'Down'});
+ await wait(()=>menu.webContents.executeJavaScript("document.activeElement.dataset.id==='chat'"));
+ menu.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
+ await wait(()=>menu.isDestroyed());
+ menu=await quickMenu();
+ const wander=await panel.webContents.executeJavaScript("document.querySelector('[name=autoWander]').checked");
+ const choose=async id=>{
+  await menu.webContents.executeJavaScript("document.querySelector('[data-id="+id+"]').click()");
+  await wait(()=>menu.isDestroyed());
+ };
+ await choose('wander');
+ await wait(()=>panel.webContents.executeJavaScript("document.querySelector('[name=autoWander]').checked!=="+wander));
+ menu=await quickMenu();
+ assert.equal(await menu.webContents.executeJavaScript("document.querySelector('[data-id=wander]').getAttribute('aria-checked')"),String(!wander));
+ await choose('play');
+ await wait(()=>panel.webContents.executeJavaScript("document.querySelector('#play').classList.contains('active')"));
+ await snapshot(panel,'console-play');
+ await panel.webContents.executeJavaScript("document.querySelector('#expression-gallery [data-action=curtsy]').click()");
+ await wait(()=>pet.webContents.executeJavaScript("state.action==='curtsy' && paintedHit?.atlas==='relax'"));
+ await panel.webContents.executeJavaScript("document.querySelector('[data-tab=chat]').click()");
+ await snapshot(panel,'console-chat');
+ await panel.webContents.executeJavaScript("document.querySelector('[data-tab=settings]').click()");
+ await snapshot(panel,'console-settings');
+ console.log('Quick menu, keyboard, shared toggles, navigation and gesture playback passed.');
  const initial=pet.getBounds();
  await panel.webContents.executeJavaScript(`document.querySelector('[data-tab="settings"]').click();document.querySelector('[name="baseUrl"]').value='http://127.0.0.1:${server.address().port}/v1';document.querySelector('[name="model"]').value='mock-whale';document.querySelector('#settings-form').requestSubmit();`);
  await wait(()=>panel.webContents.executeJavaScript('document.querySelector("#notice").textContent.includes("设置已保存")'));
@@ -52,8 +100,20 @@ app.whenReady().then(async()=>{
  fs.writeFileSync(path.join(__dirname,'../docs/bubble-preview.png'),(await pet.webContents.capturePage()).toPNG());
  await pet.webContents.executeJavaScript('window.petApi.drag("end");');await sleep(200);
  const moved=pet.getBounds();assert.equal(initial.width,moved.width);assert.equal(initial.height,moved.height);
+ // Release high enough that resizing happens before the pet reaches the floor.
+ const area=screen.getDisplayMatching(moved).workArea;
+ const up=moved.y-area.y-25;
+ await pet.webContents.executeJavaScript(`api.drag('start',{x:500,y:500});api.drag('move',{x:500,y:${500-up}})`);
+ await sleep(170);await pet.webContents.executeJavaScript("api.drag('end')");
+ await wait(()=>pet.webContents.executeJavaScript("state.action==='fall'"));
+ assert.ok((await panel.webContents.executeJavaScript('api.scale(.6)')).ok);
+ await wait(()=>pet.webContents.executeJavaScript("state.action==='land'"));
+ await wait(()=>pet.webContents.executeJavaScript("state.action==='idle'"));
+ const beforeGame=await panel.webContents.executeJavaScript("api.settings().then(r=>r.value.state.fullness)");
  await panel.webContents.executeJavaScript('document.querySelector("[data-tab=play]").click();document.querySelector("#game-start").click();document.querySelector("#token").click();');
  assert.equal(await panel.webContents.executeJavaScript('score'),1);
+ await panel.webContents.executeJavaScript("document.querySelector('[data-tab=settings]').click()");
+ assert.equal(await panel.webContents.executeJavaScript("api.settings().then(r=>r.value.state.fullness)"),beforeGame,'Leaving the game must not feed the pet');
  for(const percent of [42,1,0,100]){
   const result=await panel.webContents.executeJavaScript(`api.scale(${percent/100})`);assert.equal(result.ok,true);
   await wait(()=>pet.webContents.executeJavaScript(`settings.scale===${percent/100}`));
@@ -68,12 +128,18 @@ app.whenReady().then(async()=>{
  fs.writeFileSync(path.join(__dirname,'../docs/size-settings-preview.png'),(await panel.webContents.capturePage()).toPNG());
  await panel.webContents.executeJavaScript('document.querySelector("#size-slider").value=100;document.querySelector("#size-slider").dispatchEvent(new Event("input"));');
  await wait(()=>pet.webContents.executeJavaScript('settings.scale===1'));
+ await panel.webContents.executeJavaScript('document.querySelector("#clear-chat").click()');
+ await wait(()=>panel.webContents.executeJavaScript("document.querySelector('#messages #chat-title')?.textContent==='今天有什么好玩的？'"));
  await panel.webContents.executeJavaScript('document.querySelector("[data-tab=company]").click()');
  await wait(()=>panel.webContents.executeJavaScript('document.querySelector("#company").classList.contains("active")'));
- for(const width of [720,930]){
+ for(const width of [720,921,930,990]){
   panel.setSize(width,740);await sleep(150);
-  const layout=await panel.webContents.executeJavaScript(`(()=>{const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};return {input:box('#minutes'),label:box('.minutes'),focus:box('#focus'),quiet:box('#quiet')};})()`);
-  assert.ok(Math.abs(layout.input.y-layout.focus.y)<1,'Focus input and button must align');
+  const layout=await panel.webContents.executeJavaScript(`(()=>{const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};return {clock:box('#focus-clock'),strip:box('.focus-strip'),input:box('#minutes'),label:box('.minutes'),focus:box('#focus'),quiet:box('#quiet')};})()`);
+  const {clock,label,focus,quiet,strip}=layout;
+  assert.ok(Math.abs((clock.y+clock.height/2)-(label.y+label.height/2))<1,'Clock and minutes must share the timer row');
+  assert.ok(clock.x+clock.width<=label.x && label.x+label.width<=strip.x+strip.width,'Timer fits above controls');
+  assert.ok(focus.y>=label.y+label.height && focus.y===quiet.y,'Both mode controls must align on the row below the timer');
+  assert.ok(quiet.x+quiet.width<=strip.x+strip.width,'Both buttons fit within the timer panel');
   assert.ok(Math.abs(layout.label.height-layout.input.height)<1,'Minutes unit must stay beside input');
   assert.ok(layout.quiet.x>=layout.focus.x+layout.focus.width,'Focus buttons must not overlap');
  }
@@ -103,7 +169,14 @@ app.whenReady().then(async()=>{
   await sleep(250);await pet.webContents.executeJavaScript(`api.drag('move',{x:${500+dx},y:${500+dy}});api.drag('end');`);
   await wait(()=>pet.webContents.executeJavaScript("state.action === 'land'"));
   assert.ok(Math.abs(pet.getBounds().y+foot-target.y)<12,`Expected external window landing: target=${JSON.stringify(target)}, pet=${JSON.stringify(pet.getBounds())}, foot=${foot}, geometry=${JSON.stringify(nativeMain.nativeGeometry())}`);
-  const beforeMove=pet.getBounds();fs.writeFileSync(path.join(app.getPath('userData'),'fixture','move.json'),JSON.stringify({...target,x:target.x+80,y:target.y+30}));
+  const perch=pet.getBounds();
+ await panel.webContents.executeJavaScript("api.scale(.7)");
+ await sleep(250);
+ const resized=pet.getBounds();
+ assert.ok(Math.abs(resized.x+resized.width/2-perch.x-perch.width/2)<=2,'Resizing must preserve the foot position on the supporting window');
+ await panel.webContents.executeJavaScript("api.scale(1)");
+ await sleep(250);
+ const beforeMove=pet.getBounds();fs.writeFileSync(path.join(app.getPath('userData'),'fixture','move.json'),JSON.stringify({...target,x:target.x+80,y:target.y+30}));
   try { await wait(()=>Math.abs(pet.getBounds().x-beforeMove.x-80)<5&&Math.abs(pet.getBounds().y-beforeMove.y-30)<5); }
   catch(e){throw new Error(`Window following failed: before=${JSON.stringify(beforeMove)}, after=${JSON.stringify(pet.getBounds())}`);}
   fixture.kill();fixture=null;await sleep(800);
